@@ -13,8 +13,8 @@ function pair(opts = {}) {
 test('A and B are bridged and translated both ways, with shared context', async () => {
   const { bridge, a, b, say } = pair();
   await bridge.settle();
-  assert.deepStrictEqual(heard(a), ['कृपया रुकिए, हम दूसरे व्यक्ति को जोड़ रहे हैं।', 'दूसरा व्यक्ति जुड़ गया है। अब आप बोल सकते हैं।']);
-  assert.deepStrictEqual(heard(b), ['You are on a live translated call. Please speak now.']);
+  assert.deepStrictEqual(heard(a), ['इस कॉल का अनुवाद AI कर रहा है।', 'कृपया रुकिए, हम दूसरे व्यक्ति को जोड़ रहे हैं।', 'दूसरा व्यक्ति जुड़ गया है। अब आप बोल सकते हैं।']);
+  assert.deepStrictEqual(heard(b), ['This call is translated by AI.', 'You are on a live translated call. Please speak now.']);
   a.sent.length = b.sent.length = 0;
 
   say(a, 'namaste');
@@ -174,6 +174,7 @@ test('B not answering: A is told and hung up', async () => {
   await t.bridge.settle();
   await wait(5);
   assert.deepStrictEqual(heard(a), [
+    'इस कॉल का अनुवाद AI कर रहा है।',
     'कृपया रुकिए, हम दूसरे व्यक्ति को जोड़ रहे हैं।',
     'दूसरा व्यक्ति अभी तक नहीं जुड़ा है। कृपया रुकिए।',
     'दूसरे व्यक्ति ने कॉल का जवाब नहीं दिया। अलविदा।',
@@ -216,7 +217,7 @@ test('single mode translates the caller\'s words back to them (phase 2)', async 
   const a = t.leg('CA_A', { lang: 'hi-IN', ttsLang: 'en-US' });
   t.say(a, 'namaste');
   await t.bridge.settle();
-  assert.deepStrictEqual(heard(a), ['Translation test. Speak and you will hear the translation.', '[hi-IN>en-US] namaste']);
+  assert.deepStrictEqual(heard(a), ['This call is translated by AI.', 'Translation test. Speak and you will hear the translation.', '[hi-IN>en-US] namaste']);
 });
 
 test('system lines in other languages are translated once, cached, and fall back to English', async () => {
@@ -250,4 +251,69 @@ test('a reconnect of the same call keeps its conversation', async () => {
   await bridge.settle();
   assert.deepStrictEqual(heard(a2), ['[en-US>hi-IN] hello again']);
   assert.deepStrictEqual(bridge.sessions.get('CA_A').history, ['hi-IN: namaste', 'en-US: hello again']);
+});
+
+test('both people first hear the AI notice in their own language, and talking cannot cut it off', async () => {
+  const { bridge, a, b } = pair();
+  await bridge.settle();
+  const first = (ws) => ws.sent.find((m) => m.type === 'text');
+  assert.deepStrictEqual(first(a), { type: 'text', token: 'इस कॉल का अनुवाद AI कर रहा है।', last: true, interruptible: false });
+  assert.deepStrictEqual(first(b), { type: 'text', token: 'This call is translated by AI.', last: true, interruptible: false });
+  // other lines keep the call's normal setting (interruptible)
+  assert.ok(a.sent.filter((m) => m.type === 'text').slice(1).every((m) => !('interruptible' in m)));
+});
+
+test('speech during the notice is still translated, and plays to the listener after their notice', async () => {
+  const t = setupBridge({ translate: tagTranslate });
+  t.bridge.outbound.set('CA_A', 'CA_B');
+  const a = t.leg('CA_A', { lang: 'hi-IN' });
+  await t.bridge.settle();
+  const b = t.leg('CA_B', { lang: 'en-US', peer: 'CA_A' });
+  t.say(a, 'namaste'); // A speaks while B's notice is still playing
+  await t.bridge.settle();
+  assert.deepStrictEqual(heard(b), ['This call is translated by AI.', 'You are on a live translated call. Please speak now.', '[hi-IN>en-US] namaste']);
+});
+
+test('the notice is not repeated when a call reconnects, and is skipped in echo mode or when turned off', async () => {
+  const { bridge, leg } = pair();
+  await bridge.settle();
+  const a2 = leg('CA_A', { lang: 'hi-IN' });
+  await bridge.settle();
+  assert.deepStrictEqual(heard(a2), []);
+
+  const echo = setupBridge({ translate: tagTranslate, config: testConfig({ mode: 'echo' }) });
+  const e = echo.leg('CA_E', { lang: 'hi-IN' });
+  await echo.bridge.settle();
+  assert.ok(!heard(e).includes('इस कॉल का अनुवाद AI कर रहा है।'));
+
+  const off = pair({ config: testConfig({ aiNotice: { enabled: false, text: {} } }) });
+  await off.bridge.settle();
+  assert.deepStrictEqual(heard(off.b), ['You are on a live translated call. Please speak now.']);
+});
+
+test('the notice text can be changed per language; other languages get it translated, then English as a fallback', async () => {
+  let down = false;
+  const translate = async function* (text, from, to) { if (down) throw new Error('down'); yield `<${to}> ${text}`; };
+  const config = testConfig({ mode: 'single', aiNotice: { enabled: true, text: { en: 'An AI is translating.', ja: 'AIが通訳しています。' } } });
+  const t = setupBridge({ translate, config });
+  const ja = t.leg('CA_J', { lang: 'hi-IN', ttsLang: 'ja-JP' });
+  const ta = t.leg('CA_T', { lang: 'hi-IN', ttsLang: 'ta-IN' });
+  const hi = t.leg('CA_H', { lang: 'en-US', ttsLang: 'hi-IN' });
+  await t.bridge.settle();
+  assert.strictEqual(heard(ja)[0], 'AIが通訳しています。');
+  assert.strictEqual(heard(ta)[0], '<ta-IN> An AI is translating.');
+  assert.strictEqual(heard(hi)[0], 'इस कॉल का अनुवाद AI कर रहा है।');
+  down = true;
+  const bn = t.leg('CA_N', { lang: 'hi-IN', ttsLang: 'bn-IN' });
+  await t.bridge.settle();
+  assert.strictEqual(heard(bn)[0], 'An AI is translating.');
+});
+
+test('LANG_A and LANG_B without written-out lines get the notice translated at startup', async () => {
+  const calls = [];
+  const translate = async function* (text, from, to) { calls.push(`${to}:${text}`); yield `<${to}> ${text}`; };
+  setupBridge({ translate, config: testConfig({ langA: 'ta-IN', langB: 'ja-JP' }) });
+  await wait(10);
+  assert.ok(calls.includes('ta-IN:This call is translated by AI.'));
+  assert.ok(calls.includes('ja-JP:This call is translated by AI.'));
 });

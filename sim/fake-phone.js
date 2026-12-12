@@ -48,12 +48,14 @@ class FakePhone extends EventEmitter {
 
   onMessage(msg) {
     if (msg.type !== 'text') return this.emit('other', msg);
+    if (!this.partial) this.partialFixed = msg.interruptible === false; // the first token sets it for the line
     this.partial += msg.token;
     this.emit('token', msg.token);
     if (msg.last) {
       const line = this.partial.trim();
+      const interruptible = !this.partialFixed;
       this.partial = '';
-      if (line) { this.heard.push(line); this.emit('heard', line); }
+      if (line) { this.heard.push(line); this.emit('heard', line, { interruptible }); }
     }
   }
 

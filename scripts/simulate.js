@@ -33,7 +33,8 @@ const latency = createLatencyLog({ file: config.latencyLog, log: () => {} });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function show(phone) {
-  phone.on('heard', (line) => console.log(`  ${phone.name} hears (${phone.relay.attrs.ttsLanguage}): ${line}`));
+  phone.on('heard', (line, { interruptible } = {}) => console.log(
+    `  ${phone.name} hears (${phone.relay.attrs.ttsLanguage}): ${line}${interruptible === false ? '   [plays in full, talking over it does not cut it off]' : ''}`));
 }
 
 const SCRIPT = [
@@ -47,7 +48,9 @@ const SCRIPT = [
 
 async function main() {
   console.log(`Mode: ${config.mode}. Translator: ${useGroq ? `Groq (${config.groq.model})` : 'mock (no GROQ_API_KEY, or --mock)'}.`);
-  console.log(`A speaks ${config.langA}${config.mode === 'bridge' ? `, B speaks ${config.langB}` : ''}.\n`);
+  console.log(`A speaks ${config.langA}${config.mode === 'bridge' ? `, B speaks ${config.langB}` : ''}.`);
+  const noticeOn = config.aiNotice.enabled && config.mode !== 'echo';
+  console.log(`AI notice: ${noticeOn ? 'on, each person hears it first in their own language (AI_NOTICE=off to turn off)' : 'off'}.\n`);
   const h = await startHarness({ config, translate, latency, log: quietLog });
   try {
     const { a, b } = await h.callIn();
