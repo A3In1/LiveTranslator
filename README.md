@@ -21,7 +21,7 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install
-npm test                                # 58 tests: both pipelines, webhooks, full calls over real sockets
+npm test                                # all tests, offline: both pipelines, webhooks, full calls over real sockets
 npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
 npm run simulate -- --interactive       # type what A or B says yourself
 npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
@@ -142,6 +142,8 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
 | `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check` and `latency-report` |
 | `test/` | Automated tests |
+| `.github/workflows/ci.yml` | Runs `npm ci && npm test` on Node 22 and 24 for every pull request and push to `main` |
+| `AGENTS.md` | How to work on this repo (for people and coding agents) |
 
 ## Not built yet
 
