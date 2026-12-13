@@ -3,6 +3,7 @@
 // once from English and cached; English is the fallback.
 const PHRASES = {
   en: {
+    aiNotice: 'This call is translated by AI.',
     waitForPeer: 'Please wait while we connect the other person.',
     onCall: 'You are on a live translated call. Please speak now.',
     peerJoined: 'The other person has joined. You can speak now.',
@@ -15,6 +16,7 @@ const PHRASES = {
     singleReady: 'Translation test. Speak and you will hear the translation.',
   },
   hi: {
+    aiNotice: 'इस कॉल का अनुवाद AI कर रहा है।',
     waitForPeer: 'कृपया रुकिए, हम दूसरे व्यक्ति को जोड़ रहे हैं।',
     onCall: 'आप एक लाइव अनुवाद कॉल पर हैं। कृपया अब बोलिए।',
     peerJoined: 'दूसरा व्यक्ति जुड़ गया है। अब आप बोल सकते हैं।',
@@ -30,19 +32,31 @@ const PHRASES = {
 
 const base = (lang) => String(lang || 'en').toLowerCase().split('-')[0];
 
-function createPhrasebook(translate) {
+// Lines that are translated ahead of time for a new language, most urgent first.
+const WARM_KEYS = ['aiNotice', 'oneMoment', 'repeat', 'peerLeft', 'peerNoAnswer', 'peerJoined', 'onCall', 'waitForPeer', 'peerNotJoined'];
+
+// overrides: { key: { lang: text } } replaces built-in lines, e.g. { aiNotice: { en: '...', ja: '...' } }.
+// A language with no line of its own gets the English one (built-in or overridden) translated.
+function createPhrasebook(translate, overrides = {}) {
+  const table = {};
+  for (const [lang, lines] of Object.entries(PHRASES)) table[lang] = { ...lines };
+  for (const [key, byLang] of Object.entries(overrides)) {
+    for (const [lang, text] of Object.entries(byLang || {})) {
+      if (text) (table[base(lang)] ??= {})[key] = text;
+    }
+  }
   const cache = new Map(); // "ta:repeat" -> text
 
   function instant(key, lang) {
     const b = base(lang);
-    return PHRASES[b]?.[key] ?? cache.get(`${b}:${key}`) ?? null;
+    return table[b]?.[key] ?? cache.get(`${b}:${key}`) ?? null;
   }
 
   // Returns the phrase in `lang`, translating (and caching) it if needed.
   async function get(key, lang, signal) {
     const hit = instant(key, lang);
     if (hit) return hit;
-    const english = PHRASES.en[key];
+    const english = table.en[key];
     try {
       let out = '';
       for await (const t of translate(english, 'en-US', lang, [], signal)) out += t;
@@ -56,11 +70,11 @@ function createPhrasebook(translate) {
   const warmed = new Set();
   function warm(lang) {
     const b = base(lang);
-    if (PHRASES[b] || warmed.has(b)) return;
+    if (warmed.has(b)) return;
     warmed.add(b);
     (async () => {
-      for (const key of ['oneMoment', 'repeat', 'peerLeft', 'peerNoAnswer', 'peerJoined', 'onCall', 'waitForPeer', 'peerNotJoined']) {
-        if (!cache.has(`${b}:${key}`)) await get(key, lang);
+      for (const key of WARM_KEYS) {
+        if (!instant(key, lang)) await get(key, lang);
       }
     })();
   }

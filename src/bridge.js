@@ -12,8 +12,11 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
   const sessions = new Map(); // callSid -> session
   const outbound = new Map(); // A's callSid -> B's callSid (known before B answers)
   const tokens = new Map(); // one-time WebSocket token -> { exp, sid }
-  const phrasebook = createPhrasebook(translate);
+  const aiNotice = config.aiNotice ?? { enabled: false, text: {} };
+  const phrasebook = createPhrasebook(translate, { aiNotice: aiNotice.text });
   let turnCounter = 0;
+  // Languages without written-out lines get them translated now, so the first call doesn't wait.
+  for (const lang of new Set([config.langA, config.langB].filter(Boolean))) phrasebook.warm(lang);
 
   // --- WebSocket access tokens: only legs started by our own TwiML may connect. ---
   function issueToken() {
@@ -40,15 +43,16 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
     dst.queue = dst.queue.then(job).catch((err) => log.error('[queue]', err.message));
     return dst.queue;
   }
-  function sayNow(dst, text) {
-    send(dst, { type: 'text', token: text, last: true });
+  // extra: per-message ConversationRelay options, e.g. { interruptible: false }.
+  function sayNow(dst, text, extra) {
+    send(dst, { type: 'text', token: text, last: true, ...extra });
   }
-  function notice(sid, key) {
+  function notice(sid, key, extra) {
     const s = sessions.get(sid);
     if (!s) return Promise.resolve();
     const now = phrasebook.instant(key, s.listenLang);
-    if (now) return enqueue(s, () => sayNow(s, now));
-    return enqueue(s, async () => sayNow(s, await phrasebook.get(key, s.listenLang)));
+    if (now) return enqueue(s, () => sayNow(s, now, extra));
+    return enqueue(s, async () => sayNow(s, await phrasebook.get(key, s.listenLang), extra));
   }
 
   async function speakTurn(src, dst, text, from, to, history, promptAt) {
@@ -151,6 +155,12 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
     sessions.set(sid, s);
     log.log(`[ws] ${sid} connected (${config.mode}, speaks ${s.lang}, hears ${s.listenLang})`);
     phrasebook.warm?.(s.listenLang);
+
+    // Each person first hears, in their own language, that an AI translates the call.
+    // It can't be cut off by talking over it; what they say meanwhile is still translated
+    // for the other person, and anything for this listener plays right after it.
+    // Not in echo mode (nothing is translated) and not again when the same call reconnects.
+    if (aiNotice.enabled && config.mode !== 'echo' && !old) notice(sid, 'aiNotice', { interruptible: false });
 
     if (config.mode === 'echo') notice(sid, 'echoReady');
     else if (config.mode === 'single') notice(sid, 'singleReady');

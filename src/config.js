@@ -6,6 +6,18 @@ function num(v, dflt) {
   return v === undefined || v === '' || Number.isNaN(n) ? dflt : n;
 }
 
+const OFF = ['off', 'false', '0', 'no'];
+
+// AI_NOTICE_TEXT_EN=..., AI_NOTICE_TEXT_HI=... -> { en: '...', hi: '...' }
+function noticeTexts(env) {
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    const m = k.match(/^AI_NOTICE_TEXT_([A-Za-z]{2,3})$/);
+    if (m && v && v.trim()) out[m[1].toLowerCase()] = v.trim();
+  }
+  return out;
+}
+
 function loadConfig(env = process.env) {
   const mode = (env.MODE || 'bridge').toLowerCase();
   if (!MODES.includes(mode)) throw new Error(`MODE must be one of ${MODES.join(', ')} (got "${env.MODE}")`);
@@ -32,6 +44,11 @@ function loadConfig(env = process.env) {
     sttProvider: env.STT_PROVIDER || '',
     ttsProvider: env.TTS_PROVIDER || '',
     speechModel: env.SPEECH_MODEL || '',
+    // Short line at the start of each call telling both people an AI translates it.
+    aiNotice: {
+      enabled: !OFF.includes(String(env.AI_NOTICE ?? 'on').trim().toLowerCase()),
+      text: noticeTexts(env),
+    },
     historyTurns: num(env.HISTORY_TURNS, 6),
     fillerMs: num(env.FILLER_MS, 1500), // play "one moment" if no translation after this long (0 = off)
     translateTimeoutMs: num(env.TRANSLATE_TIMEOUT_MS, 8000),

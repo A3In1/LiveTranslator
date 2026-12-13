@@ -17,7 +17,7 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install
-npm test                                # 34 tests: bridge logic, webhooks, a full call over real sockets
+npm test                                # 40 tests: bridge logic, webhooks, a full call over real sockets
 npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
 npm run simulate -- --interactive       # type what A or B says yourself
 npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
@@ -81,6 +81,7 @@ prints the median and 90th percentile per direction and whether the median is un
 
 ## How it behaves
 
+- **AI notice first.** As each person's call connects, they hear "This call is translated by AI." in their own language (Hindi: "इस कॉल का अनुवाद AI कर रहा है।") before anything else. It is one short line, and talking over it does not cut it off. Whatever they say while it plays is still translated for the other person, and anything for them plays right after it. It is not repeated if the call reconnects, and echo mode skips it. See [Change the AI notice](#change-the-ai-notice).
 - **Both can talk at once.** Each person is on their own call, so the call is full duplex. Lines for one listener play in the order they were said, never mixed together.
 - **Interruptions.** If you talk while a translation is playing to you, Twilio stops the playback and the server stops generating the rest of it.
 - **Tone.** The translator is told to keep politeness (aap/tu), emotion and intent, translate idioms by meaning and cope with Hinglish. It sees the last 6 lines of the conversation as context.
@@ -94,6 +95,21 @@ prints the median and 90th percentile per direction and whether the median is un
 
 Set `LANG_A` and `LANG_B` to any language ConversationRelay supports, such as `ta-IN`, `bn-IN`, `mr-IN`, `te-IN` or `en-IN`.
 Twilio picks a tuned speech-to-text and voice default for each language. To compare others, set `STT_PROVIDER`, `TTS_PROVIDER`, `SPEECH_MODEL` or `VOICE_A`/`VOICE_B` in `.env` (see the comments there).
+
+## Change the AI notice
+
+The notice is on by default. In `.env`:
+
+```bash
+AI_NOTICE=off                                     # no notice
+AI_NOTICE_TEXT_EN=This call is translated by AI and processed by third-party services.
+AI_NOTICE_TEXT_HI=इस कॉल का अनुवाद AI कर रहा है।
+AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
+```
+
+`AI_NOTICE_TEXT_` followed by a two-letter language code sets the line for that language. A language without its own line gets the English one translated by Groq once and cached, and hears English if Groq is down. `LANG_A` and `LANG_B` are translated when the server starts, so the first call does not wait. Some places require telling callers that the call is processed by AI or third parties, so check what applies where you and your callers are and word the line to match.
+
+`npm run simulate` shows the notice at the start of the call and marks it as playing in full.
 
 ## Project layout
 

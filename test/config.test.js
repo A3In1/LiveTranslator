@@ -27,3 +27,10 @@ test('TwiML carries languages and parameters, and only the speech settings you s
   assert.match(tuned, /ttsLanguage="en-US"/);
   assert.match(tuned, /voice="v1"/);
 });
+
+test('AI notice is on by default, can be turned off, and its text set per language', () => {
+  assert.deepStrictEqual(loadConfig({}).aiNotice, { enabled: true, text: {} });
+  for (const v of ['off', 'false', '0', 'no', 'OFF']) assert.strictEqual(loadConfig({ AI_NOTICE: v }).aiNotice.enabled, false);
+  const c = loadConfig({ AI_NOTICE_TEXT_EN: ' An AI is translating. ', AI_NOTICE_TEXT_JA: 'AIが通訳しています。', AI_NOTICE_TEXT_HI: '' });
+  assert.deepStrictEqual(c.aiNotice.text, { en: 'An AI is translating.', ja: 'AIが通訳しています。' });
+});
