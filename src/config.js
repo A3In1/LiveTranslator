@@ -114,6 +114,8 @@ function loadConfig(env = process.env) {
     goodbyeMs: num(env.GOODBYE_MS, 4000), // time to let a goodbye message play before hanging up
     tokenTtlMs: num(env.TOKEN_TTL_MS, 10 * 60 * 1000),
     latencyLog: env.LATENCY_LOG === undefined ? 'logs/latency.jsonl' : env.LATENCY_LOG, // '' = off
+    // One line per call with what it used (leg seconds, tokens, Sarvam audio); no phone numbers. '' = off
+    costLog: env.COST_LOG === undefined ? 'logs/costs.jsonl' : env.COST_LOG,
   };
 }
 

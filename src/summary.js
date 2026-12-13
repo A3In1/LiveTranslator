@@ -7,6 +7,8 @@ const { protect, restore } = require('./guard');
 const { base } = require('./phrases');
 const { lazyGroqClient, modelOptions } = require('./groq');
 const { maskNumbers } = require('./util');
+const { fromGroq, addLlm } = require('./costs');
+const { mockUsage } = require('./translator');
 
 const LANG_NAMES = { en: 'English', hi: 'Hindi (Devanagari script)', kn: 'Kannada (Kannada script)', ta: 'Tamil', te: 'Telugu', bn: 'Bengali', mr: 'Marathi', ja: 'Japanese' };
 const langName = (l) => LANG_NAMES[base(l)] || l;
@@ -19,31 +21,37 @@ function transcript(conv) {
   return conv.lines.map((l) => `${l.role} (${l.lang || 'unknown language'}): ${l.text}`).join('\n');
 }
 
-// complete(messages, signal) -> Promise<string>. Groq's chat API, not streamed.
+// complete(messages, signal, { onUsage }) -> Promise<string>. Groq's chat API, not streamed.
+// onUsage gets the tokens used (or null if the request failed), for cost tracking.
 function createGroqCompleter({ apiKey, model, reasoningEffort = 'low', client } = {}) {
   const groq = lazyGroqClient(apiKey, client);
-  return async function complete(messages, signal) {
+  return async function complete(messages, signal, { onUsage } = {}) {
     const body = { model, temperature: 0.2, messages, ...modelOptions(model, reasoningEffort) };
-    const res = await groq().chat.completions.create(body, { signal });
-    return res.choices?.[0]?.message?.content?.trim() || '';
+    let res = null;
+    try {
+      res = await groq().chat.completions.create(body, { signal });
+      return res.choices?.[0]?.message?.content?.trim() || '';
+    } finally { onUsage?.(fromGroq(res?.usage)); }
   };
 }
 
 // Offline stand-in: lists the numbers that were said, tagged with the language.
 function createMockCompleter() {
-  return async function complete(messages) {
+  return async function complete(messages, signal, { onUsage } = {}) {
     const lang = messages[0].content.match(/in (\w+)/)?.[1] || '';
     const tokens = [...new Set(messages[1].content.match(/\[#\d+\]/g) || [])];
-    return `[${lang} summary] ${tokens.length ? `Details: ${tokens.join(', ')}.` : 'No details.'}`;
+    const out = `[${lang} summary] ${tokens.length ? `Details: ${tokens.join(', ')}.` : 'No details.'}`;
+    onUsage?.(mockUsage(messages.map((m) => m.content).join('\n'), out));
+    return out;
   };
 }
 
-async function summarize(conv, lang, complete, { timeoutMs = 15000 } = {}) {
+async function summarize(conv, lang, complete, { timeoutMs = 15000, onUsage } = {}) {
   const { text, items } = protect(transcript(conv));
   const out = await complete([
     { role: 'system', content: SUMMARY_SYSTEM(lang) },
     { role: 'user', content: `The call:\n${text}` },
-  ], AbortSignal.timeout(timeoutMs));
+  ], AbortSignal.timeout(timeoutMs), { onUsage });
   return restore(out, items, lang, { mode: 'written' });
 }
 
@@ -58,7 +66,7 @@ function createSummarizer({ complete, sendSms, enabled = true, sms = false, file
       const lang = leg.lang;
       if (!lang) continue;
       let text;
-      try { text = await summarize(conv, lang, complete); } catch (err) {
+      try { text = await summarize(conv, lang, complete, { onUsage: (u) => addLlm(conv.usage, u) }); } catch (err) {
         log.error?.(`[summary] ${leg.role}: ${err.message}`);
         continue;
       }

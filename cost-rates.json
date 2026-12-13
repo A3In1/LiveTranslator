@@ -1,0 +1,25 @@
+{
+  "_about": "Rates for npm run cost-report. Starting estimates from public price pages, read 2026-12-13; sources disagree and prices change. Replace each one with what your bills show. Keys starting with _ are notes.",
+  "inrPerUsd": 90,
+  "_inrPerUsd": "Estimate, used to convert Sarvam's rupee prices. Set it to the rate on your card statement.",
+  "twilio": {
+    "inboundUsdPerMin": 0.0085,
+    "outboundUsdPerMin": 0.014,
+    "_calls": "US local-number rates as a placeholder. Leg A is inbound to your Twilio number; leg B is outbound to B_NUMBER's country, and calls to India cost more. Check twilio.com/en-us/voice/pricing for your number's country and B's.",
+    "relayUsdPerMin": 0.07,
+    "_relay": "ConversationRelay, per leg per minute, on top of the call (twilio.com/en-us/products/conversational-ai/pricing).",
+    "streamUsdPerMin": 0.004,
+    "_stream": "Media Streams, per leg per minute, on top of the call (twilio.com/en-us/voice/pricing)."
+  },
+  "groq": {
+    "_source": "USD per million tokens (groq.com/pricing). Third-party trackers reported changes in December 2026; check the page.",
+    "openai/gpt-oss-20b": { "inputUsdPerM": 0.075, "outputUsdPerM": 0.30 },
+    "openai/gpt-oss-120b": { "inputUsdPerM": 0.15, "outputUsdPerM": 0.60 }
+  },
+  "sarvam": {
+    "sttInrPerHour": 30,
+    "_stt": "Speech to text, rupees per hour of audio streamed (sarvam.ai/api-pricing).",
+    "ttsInrPer10kChars": 30,
+    "_tts": "Text to speech, rupees per 10,000 characters. This is the Bulbul v3 price; check the price for bulbul:v4-flash (sarvam.ai/api-pricing)."
+  }
+}

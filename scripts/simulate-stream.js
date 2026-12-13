@@ -14,12 +14,14 @@
 //   npm run simulate:stream -- --no-clauses   translate whole sentences only (to compare the delay)
 //   npm run simulate:stream -- --save DIR     save what each phone heard as WAV files
 //   npm run simulate:stream -- --log FILE     append per-turn timings (then: npm run latency-report -- FILE)
+//   npm run simulate:stream -- --costs FILE   append what each call used (then: npm run cost-report -- FILE)
 const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('../src/config');
 const { createProviders } = require('../src/providers');
 const { createLatencyLog, summarize, stats } = require('../src/latency');
 const { startHarness } = require('../sim/harness');
+const { createCostLog } = require('../src/costs');
 const { STREAM_SCRIPT, clipFor, CLIP_DIR } = require('../sim/clips');
 const { writeWav } = require('../src/media/wav');
 
@@ -45,11 +47,12 @@ const clipDir = opt('--clips') || CLIP_DIR;
 
 const quietLog = { log: () => {}, error: (...a) => console.error('  [server]', ...a) };
 const latency = createLatencyLog({ file: config.latencyLog, log: () => {} });
+const costs = createCostLog({ file: opt('--costs') ?? '', log: () => {} }); // then: npm run cost-report -- FILE
 let providers;
 
 async function main() {
   const h = await startHarness({
-    config, latency, log: quietLog,
+    config, latency, costs, log: quietLog,
     build: (twilioClient) => {
       providers = createProviders(config, { allowMocks: true, forceMock, twilioClient, log: quietLog });
       providers.directory.set(A_NUM, 'hi-IN');

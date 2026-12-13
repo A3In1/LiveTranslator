@@ -21,7 +21,7 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install
-npm test                                # 58 tests: both pipelines, webhooks, full calls over real sockets
+npm test                                # 84 tests: both pipelines, webhooks, full calls over real sockets
 npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
 npm run simulate -- --interactive       # type what A or B says yourself
 npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
@@ -86,6 +86,18 @@ npm run latency-report
 
 prints the median and 90th percentile per direction and whether the median is under the 1.5 s target. Twilio's own wait for the end of speech and the start of the voice come on top, so also time a few turns by ear.
 
+### What a call costs
+
+When every leg of a call has hung up, the server appends one line to `logs/costs.jsonl` (`COST_LOG`, empty = off): seconds per leg, Groq requests and tokens (translations and summaries), audio seconds sent to Sarvam's recognizer and characters sent to its voice. No phone numbers are kept. Then:
+
+```bash
+npm run cost-report                               # every call in logs/costs.jsonl
+npm run cost-report -- --since 2026-12-20T10:00   # only calls after a time
+npm run cost-report -- --rates my-rates.json      # other rates (or COST_RATES=...)
+```
+
+prints each call's cost in Twilio, Groq and Sarvam, the total, and the average per call and per billed leg-minute. Twilio legs are priced per started minute. The rates are in `cost-rates.json`. They are rough estimates from public price pages, so replace them with what your bills show after the first real calls. A rate that isn't set is named in the report rather than guessed. `npm run simulate -- --costs FILE` (and `simulate:stream`) write the same lines for fake calls.
+
 ## How it behaves
 
 - **AI notice first.** As each person's call connects, they hear "This call is translated by AI." in their own language (Hindi: "इस कॉल का अनुवाद AI कर रहा है।") before anything else. It is one short line, and talking over it does not cut it off. Whatever they say while it plays is still translated for the other person, and anything for them plays right after it. It is not repeated if the call reconnects, and echo mode skips it. See [Change the AI notice](#change-the-ai-notice).
@@ -140,7 +152,7 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | `src/media/` | mu-law audio and WAV files |
 | `src/latency.js` | Per-turn timing log and summary |
 | `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
-| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check` and `latency-report` |
+| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check`, `latency-report` and `cost-report` |
 | `test/` | Automated tests |
 
 ## Not built yet

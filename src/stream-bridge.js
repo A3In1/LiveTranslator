@@ -19,6 +19,7 @@ const { matchLang, detectByScript } = require('./langs');
 const { createTokenStore } = require('./tokens');
 const { enqueue: enqueueOn, settle: settleAll } = require('./queue');
 const { sleep, parseMessage } = require('./util');
+const { newUsage, addLlm, legEnded } = require('./costs');
 
 // Twilio sends 20 ms frames (160 bytes). Anything far bigger in one message is not a phone call.
 const MAX_FRAME_BYTES = 8000; // 1 s of audio
@@ -45,7 +46,7 @@ function clauseQueue() {
 }
 
 function createStreamBridge({
-  config, translate, stt, tts, hangup = async () => {}, latency, directory, summarizer,
+  config, translate, stt, tts, hangup = async () => {}, latency, directory, summarizer, costs,
   log = console, requireToken = true,
 }) {
   const sc = config.stream;
@@ -74,9 +75,12 @@ function createStreamBridge({
     const ttsStartAt = Date.now();
     let firstAudioAt = null;
     events.emit('say', { sid: leg.sid, role: leg.role, lang: leg.listenLang, text, kind, fixed });
+    const usage = leg.conv?.usage.tts;
+    if (usage) usage.chars += text.length; // Sarvam bills the characters sent, even if cut off
     for await (const chunk of leg.tts.synth(text, { lang: leg.listenLang, signal })) {
       if (signal?.aborted) break;
       if (!firstAudioAt) firstAudioAt = Date.now();
+      if (usage) usage.seconds += durationMs(chunk.length) / 1000;
       sendAudio(leg, chunk);
       if (fixed) leg.fixedUntil = leg.playingUntil; // talking over it does not cut it off
     }
@@ -158,7 +162,8 @@ function createStreamBridge({
       let out = '';
       let firstTokenAt = null;
       try {
-        for await (const tok of t(text, from, to, context, ac.signal)) { firstTokenAt ??= Date.now(); out += tok; }
+        const onUsage = (u) => addLlm(src.conv.usage, u);
+        for await (const tok of t(text, from, to, context, ac.signal, { onUsage })) { firstTokenAt ??= Date.now(); out += tok; }
       } finally { if (timer) clearTimeout(timer); }
       out = out.trim();
       if (!out) throw new Error('empty translation');
@@ -261,6 +266,7 @@ function createStreamBridge({
   function onAudio(leg, buf) {
     const loud = rms(buf) > sc.vadThreshold;
     if (loud) leg.lastVoiceAt = Date.now();
+    if (leg.conv) leg.conv.usage.stt.seconds += durationMs(buf.length) / 1000; // all of it is streamed to the recognizer
     leg.stt.write(buf);
   }
 
@@ -292,7 +298,7 @@ function createStreamBridge({
 
   // --- legs ---
   function newConv() {
-    return { id: `conv-${++convCounter}`, legs: [], lines: [], items: [], history: [], ended: false };
+    return { id: `conv-${++convCounter}`, legs: [], lines: [], items: [], history: [], ended: false, usage: newUsage() };
   }
 
   function setup(ws, start) {
@@ -330,7 +336,7 @@ function createStreamBridge({
     if (!old) {
       const peer = config.mode === 'bridge' ? sessions.get(leg.peer) : null;
       leg.conv = peer ? peer.conv : newConv();
-      leg.conv.legs.push({ sid, role: leg.role, num: leg.num, lang: leg.listenLang });
+      leg.conv.legs.push({ sid, role: leg.role, num: leg.num, lang: leg.listenLang, startedAt: Date.now() });
       if (aiNotice.enabled && config.mode !== 'echo') notice(sid, 'aiNotice', { fixed: true });
       if (config.mode === 'echo') notice(sid, 'echoReady');
       else if (config.mode === 'single') notice(sid, 'singleReady');
@@ -357,7 +363,7 @@ function createStreamBridge({
   function endConversation(conv) {
     if (!conv || conv.ended || config.mode === 'echo') return;
     conv.ended = true;
-    summarizer?.onCallEnd(conv).then((recs) => recs?.length && events.emit('summaries', recs)).catch((err) => log.error('[summary]', err.message));
+    conv.summaryDone = summarizer?.onCallEnd(conv).then((recs) => recs?.length && events.emit('summaries', recs)).catch((err) => log.error('[summary]', err.message));
   }
 
   function closed(sid, ws) {
@@ -371,6 +377,7 @@ function createStreamBridge({
     leg.turn?.clauses.close();
     log.log(`[media] ${sid} closed`);
     endConversation(leg.conv);
+    legEnded(leg.conv, sid, { costs, pipeline: 'stream', mode: config.mode, model: config.groq.model, log });
     if (config.mode !== 'bridge' || leg.peerGone) return;
     if (sessions.has(leg.peer)) goodbye(leg.peer, 'peerLeft');
     else if (leg.peer) hangup(leg.peer);
