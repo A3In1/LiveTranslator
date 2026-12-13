@@ -57,7 +57,7 @@ pull requests 1 to 3 were merged. What was found, what was fixed, and what is le
 - Twilio webhook signatures on `/voice` and `/b-status`; `server.js` refuses to start without
   `TWILIO_AUTH_TOKEN`, so validation can't be off on a real call by mistake.
 - No keys, tokens or `.env` in the git history. Keys are only read from the environment and never logged.
-- `npm audit`: 0 vulnerabilities (express 5.3, groq-sdk 1.6, twilio 6.4, ws 8.23.1).
+- `npm audit`: 0 vulnerabilities (express 5.3, groq-sdk 1.6, twilio 6.4, ws 8.23.2). CI runs `npm audit --audit-level=high` on every PR and push to main.
 
 ## Left for you to decide or set up
 
@@ -73,4 +73,3 @@ pull requests 1 to 3 were merged. What was found, what was fixed, and what is le
   it when you don't need it, or set `SUMMARY_LOG=` to keep none.
 - **Third parties.** Audio goes to Sarvam and text to Groq; the AI notice tells callers an AI
   translates the call. Check what disclosure applies where your callers are.
-- `ws` 8.23.2 is out (8.23.1 installed); `npm update ws` picks it up.

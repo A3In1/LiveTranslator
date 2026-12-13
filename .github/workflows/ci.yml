@@ -29,4 +29,6 @@ jobs:
           cache: npm
       # Fully offline: fake Twilio, Groq and Sarvam. No secrets are needed or used.
       - run: npm ci
+      # Fails the build on any high or critical advisory in the installed dependencies.
+      - run: npm audit --audit-level=high
       - run: npm test
