@@ -7,12 +7,14 @@
     "test": "node --test",
     "simulate": "node scripts/simulate.js",
     "check": "node scripts/check.js",
-    "latency-report": "node scripts/latency-report.js"
+    "latency-report": "node scripts/latency-report.js",
+    "simulate:stream": "node scripts/simulate-stream.js",
+    "make-clips": "node scripts/make-clips.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "Live phone translator: two Twilio calls bridged through ConversationRelay and Groq",
+  "description": "Live phone translator: two Twilio calls bridged with Sarvam speech and Groq translation (ConversationRelay fallback)",
   "dependencies": {
     "express": "^5.3.0",
     "groq-sdk": "^1.6.0",

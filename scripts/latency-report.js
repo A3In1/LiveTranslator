@@ -25,6 +25,15 @@ row('Translator first token', s.firstToken);
 row('Waiting behind earlier lines', s.queue);
 row('Whole turn', s.whole);
 for (const [pair, st] of Object.entries(s.byPair)) row(`  ${pair}`, st);
+if (s.stream.endToFirstAudio.n) {
+  console.log('Streaming pipeline (Sarvam + Groq):');
+  row('  End of speech → first audio', s.stream.endToFirstAudio);
+  row('  End of speech → last clause audio', s.stream.endToLastClauseAudio);
+  row('  Recognizer final after speech end', s.stream.sttFinalAfterEnd);
+  row('  Translation of a clause', s.stream.translate);
+  row('  Voice: request → first audio', s.stream.ttsFirstAudio);
+}
 console.log(`  "One moment" filler played on ${(s.fillerRate * 100).toFixed(0)}% of turns`);
 console.log(`\nResult: median ${s.promptToFirst.median ?? '-'} ms against a ${s.targetMs} ms target → ${s.pass ? 'PASS' : 'NOT YET'}`);
-console.log('Twilio adds its own speech-to-text end-of-speech wait and text-to-speech start on top of these numbers; time a few turns by ear too.');
+console.log('For the streaming pipeline "speech end → first translated text" is end of speech → last clause audio. Twilio and the phone network add their own delay on top; time a few turns by ear too.');
+if (!s.stream.endToFirstAudio.n) console.log('Twilio adds its own speech-to-text end-of-speech wait and text-to-speech start on top of these numbers; time a few turns by ear too.');

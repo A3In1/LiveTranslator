@@ -8,7 +8,10 @@ function createLatencyLog({ file = '', log = console.log } = {}) {
   function record(entry) {
     const e = { ts: new Date().toISOString(), ...entry };
     entries.push(e);
-    log(`[latency] turn ${e.turn} ${e.from}>${e.to} ${e.outcome}: wait ${e.queueMs} ms, first token ${fmt(e.firstTokenMs)}, ` +
+    if (e.pipeline === 'stream') {
+      log(`[latency] turn ${e.turn} ${e.from}>${e.to} ${e.outcome}: end of speech → first audio ${fmt(e.endToFirstAudioMs)}, ` +
+        `→ last clause audio ${fmt(e.endToLastClauseAudioMs)} (recognizer final +${fmt(e.sttFinalAfterEndMs)}, translate ${fmt(e.translateMs)}, voice ${fmt(e.ttsFirstAudioMs)})`);
+    } else log(`[latency] turn ${e.turn} ${e.from}>${e.to} ${e.outcome}: wait ${e.queueMs} ms, first token ${fmt(e.firstTokenMs)}, ` +
       `prompt→first audio text ${fmt(e.promptToFirstMs)}, whole turn ${e.totalMs} ms${e.filler ? ' (filler played)' : ''}`);
     if (!file) return;
     try {
@@ -48,6 +51,14 @@ function summarize(entries, { targetMs = 1500 } = {}) {
     queue: stats(entries.map((e) => e.queueMs)),
     whole: stats(ok.map((e) => e.totalMs)),
     byPair: Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, stats(v)])),
+    // streaming pipeline only (empty for the relay pipeline)
+    stream: {
+      endToFirstAudio: stats(ok.map((e) => e.endToFirstAudioMs)),
+      endToLastClauseAudio: stats(ok.map((e) => e.endToLastClauseAudioMs)),
+      sttFinalAfterEnd: stats(ok.map((e) => e.sttFinalAfterEndMs)),
+      translate: stats(ok.map((e) => e.translateMs)),
+      ttsFirstAudio: stats(ok.map((e) => e.ttsFirstAudioMs)),
+    },
     fillerRate: entries.length ? entries.filter((e) => e.filler).length / entries.length : 0,
     targetMs,
     pass: promptToFirst.median != null && promptToFirst.median <= targetMs,

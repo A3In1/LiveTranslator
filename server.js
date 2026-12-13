@@ -2,25 +2,25 @@
 const twilio = require('twilio');
 const { loadConfig, missingForPhone } = require('./src/config');
 const { createApp } = require('./src/app');
-const { createGroqTranslator } = require('./src/translator');
+const { createProviders } = require('./src/providers');
 const { createLatencyLog } = require('./src/latency');
 
 const config = loadConfig();
 const missing = missingForPhone(config);
 if (missing.length) {
-  console.error(`Missing in .env for MODE=${config.mode}: ${missing.join(', ')}`);
+  console.error(`Missing in .env for MODE=${config.mode}, PIPELINE=${config.pipeline}: ${missing.join(', ')}`);
   process.exit(1);
 }
 
-// Echo mode needs no Groq key; system lines then stay in English for languages other than en/hi.
-const translate = config.groq.apiKey
-  ? createGroqTranslator(config.groq)
-  : async function* noTranslator() { throw new Error('GROQ_API_KEY is not set'); };
 const twilioClient = twilio(config.twilio.accountSid, config.twilio.authToken);
+// Echo mode needs no Groq key; system lines then stay in English for languages without written-out lines.
+const providers = createProviders(config, { twilioClient });
 const latency = createLatencyLog({ file: config.latencyLog });
-const { server } = createApp({ config, twilioClient, translate, latency });
+const { server } = createApp({ config, twilioClient, latency, ...providers });
 
 server.listen(config.port, () => {
-  console.log(`Live translator (MODE=${config.mode}, model ${config.groq.model}) on port ${config.port}`);
+  console.log(`Live translator (MODE=${config.mode}, PIPELINE=${config.pipeline}) on port ${config.port}`);
+  console.log(`  translation: ${providers.names.translate}; speech in: ${providers.names.stt}; speech out: ${providers.names.tts}`);
+  console.log(`  number guard ${config.guard ? 'on' : 'off'}; summary ${config.summary.enabled ? `on (SMS ${config.summary.sms ? 'on' : 'off'})` : 'off'}`);
   console.log(`Twilio voice webhook: https://${config.publicHost}/voice`);
 });

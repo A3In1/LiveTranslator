@@ -22,7 +22,11 @@ function createFakeTwilio({ failDial = false } = {}) {
     events.emit('create', { sid, ...opts });
     return { sid };
   };
-  return { calls, created, updates, events };
+  const messages = [];
+  const sms = {
+    async create(opts) { messages.push(opts); events.emit('sms', opts); return { sid: `SM_SIM_${messages.length}` }; },
+  };
+  return { calls, created, updates, events, messages: sms, sent: messages };
 }
 
 module.exports = { createFakeTwilio };

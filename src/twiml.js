@@ -22,6 +22,17 @@ function relayTwiml(config, { lang, ttsLang, voice, params = {} }) {
   return r.toString();
 }
 
+// TwiML that connects a call leg to our /media WebSocket as a two-way Media Stream.
+// Twilio sends the caller's audio and plays whatever audio we send back.
+function streamTwiml(config, { params = {} }) {
+  const r = new twilio.twiml.VoiceResponse();
+  const st = r.connect().stream({ url: `wss://${config.publicHost}/media` });
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') st.parameter({ name, value: String(value) });
+  }
+  return r.toString();
+}
+
 function sayTwiml(text) {
   const r = new twilio.twiml.VoiceResponse();
   r.say(text);
@@ -29,4 +40,4 @@ function sayTwiml(text) {
   return r.toString();
 }
 
-module.exports = { relayTwiml, sayTwiml };
+module.exports = { relayTwiml, streamTwiml, sayTwiml };

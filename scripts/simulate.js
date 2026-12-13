@@ -9,19 +9,26 @@
 //   npm run simulate -- --mode single      phase 2 (one leg, translated)
 //   npm run simulate -- --no-answer        B never picks up
 //   npm run simulate -- --mock             ignore GROQ_API_KEY and use the mock translator
+//   npm run simulate -- --pipeline stream  the Sarvam + Groq streaming pipeline (same as npm run simulate:stream)
+// This script runs the relay pipeline; with PIPELINE=stream in .env it hands over to simulate-stream.js
+// unless you pass --pipeline relay.
+const pipelineArg = (() => { const i = process.argv.indexOf('--pipeline'); return i >= 0 ? process.argv[i + 1] : undefined; })();
+try { process.loadEnvFile('.env'); } catch { /* no .env: fine */ }
+if ((pipelineArg ?? process.env.PIPELINE) === 'stream') {
+  require('./simulate-stream');
+  return;
+}
 const readline = require('readline');
 const { loadConfig } = require('../src/config');
 const { createGroqTranslator, createMockTranslator } = require('../src/translator');
 const { createLatencyLog, summarize } = require('../src/latency');
 const { startHarness } = require('../sim/harness');
 
-try { process.loadEnvFile('.env'); } catch { /* no .env: fine */ }
-
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const opt = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined; };
 
-const env = { ...process.env };
+const env = { ...process.env, PIPELINE: 'relay' };
 if (opt('--mode')) env.MODE = opt('--mode');
 env.LATENCY_LOG = opt('--log') ?? '';
 const config = { ...loadConfig(env), goodbyeMs: 300 };
