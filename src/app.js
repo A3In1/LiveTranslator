@@ -7,6 +7,8 @@ const twilio = require('twilio');
 const { createBridge } = require('./bridge');
 const { createStreamBridge } = require('./stream-bridge');
 const { relayTwiml, streamTwiml, sayTwiml } = require('./twiml');
+const { createIvr, createIvrCalls, normalizeNumber } = require('./ivr');
+const { base } = require('./phrases');
 const { checkUpgradeSignature, createCallLimiter } = require('./security');
 const { maskNumbers } = require('./util');
 
@@ -31,6 +33,9 @@ function createApp({ config, twilioClient, translate, latency, log = console, st
     : createBridge({ config, translate, hangup, latency, log, summarizer });
   const sec = config.security ?? {};
   const limiter = createCallLimiter(sec);
+  const ivrOn = config.ivr?.enabled && config.mode === 'bridge';
+  const ivr = ivrOn && createIvr(config);
+  const inMenu = ivrOn && createIvrCalls();
 
   const app = express();
   app.disable('x-powered-by');
@@ -48,17 +53,44 @@ function createApp({ config, twilioClient, translate, latency, log = console, st
 
   // The TwiML for one call leg. role A is the caller, B the person dialed.
   // lang: what this person speaks; ttsLang: what they hear (single mode hears the other language).
-  function legTwiml({ role, num, lang, ttsLang, voice, peer }) {
+  // pin: the person chose their language in the menu, so the stream pipeline doesn't detect it;
+  // otherwise the stream pipeline only takes lang as the fallback until it knows better.
+  function legTwiml({ role, num, lang, ttsLang, voice, peer, pin }) {
     const token = bridge.issueToken();
     if (stream) {
       // The stream pipeline looks the number up itself and can detect an unknown number's language,
       // so the language is only fixed here for the one-leg test modes.
-      const fixed = config.mode === 'bridge' ? {} : { lang, ttsLang };
+      const fixed = config.mode !== 'bridge' ? { lang, ttsLang } : pin ? { lang } : { fallback: lang };
       return streamTwiml(config, { params: { token, role, num, peer, ...fixed } });
     }
     return relayTwiml(config, { lang, ttsLang, voice, params: { token, role, num, peer } });
   }
   const langOf = (num, dflt) => directory?.get(num) || dflt;
+  const refusedTwiml = () => sayTwiml('Sorry, the translator is not available right now. Please try again later.');
+  const busy = () => sec.maxActiveCalls > 0 && bridge.activeCalls() >= sec.maxActiveCalls;
+
+  // bridge: dial B, then connect A. Returns false, with nothing sent, if B can't be dialed.
+  async function dialB(xml, { aSid, aNum, aLang, aVoice = config.voiceA, bNumber, bLang, bVoice = config.voiceB, pin }) {
+    try {
+      if (!twilioClient) throw new Error('Twilio credentials are not set');
+      const b = await twilioClient.calls.create({
+        to: bNumber,
+        from: config.twilio.number,
+        timeout: config.bRingTimeoutSec,
+        twiml: legTwiml({ role: 'B', num: bNumber, lang: bLang, voice: bVoice, peer: aSid }),
+        statusCallback: `https://${config.publicHost}/b-status?peer=${encodeURIComponent(aSid)}`,
+        statusCallbackEvent: ['completed'],
+      });
+      bridge.outbound.set(aSid, b.sid);
+      log.log(`[voice] ${aSid} called in; dialing B as ${b.sid}`);
+      xml(legTwiml({ role: 'A', num: aNum, lang: aLang, voice: aVoice, pin }));
+      return true;
+    } catch (err) {
+      log.error('[dial B]', maskNumbers(err.message)); // Twilio's errors can name the number
+      return false;
+    }
+  }
+  const unreachableTwiml = () => sayTwiml('Sorry, we could not reach the other person. Please try again later.');
 
   // Person A calls the Twilio number.
   app.post('/voice', verify, async (req, res) => {
@@ -67,34 +99,79 @@ function createApp({ config, twilioClient, translate, latency, log = console, st
     const aNum = String(req.body.From || '');
     // Every call costs money (and in bridge mode places a second, often international, call), so
     // callers past the limits hear a short line and the call ends before anything is dialed.
-    const busy = sec.maxActiveCalls > 0 && bridge.activeCalls() >= sec.maxActiveCalls;
-    const refused = busy ? `${sec.maxActiveCalls} calls already in progress` : limiter.admit(aNum);
+    const refused = busy() ? `${sec.maxActiveCalls} calls already in progress` : limiter.admit(aNum);
     if (refused) {
       log.log(`[voice] ${aSid} refused: ${refused}`);
-      return xml(sayTwiml('Sorry, the translator is not available right now. Please try again later.'));
+      return xml(refusedTwiml());
+    }
+    if (ivrOn) {
+      inMenu.begin(aSid, aNum);
+      return xml(ivr.menuTwiml());
     }
     const aLang = langOf(aNum, config.langA);
     if (config.mode === 'echo') return xml(legTwiml({ num: aNum, lang: aLang, voice: config.voiceA }));
     if (config.mode === 'single') return xml(legTwiml({ num: aNum, lang: aLang, ttsLang: config.langB, voice: config.voiceB }));
-    // bridge: dial B, then connect A
-    try {
-      if (!twilioClient) throw new Error('Twilio credentials are not set');
-      const b = await twilioClient.calls.create({
-        to: config.bNumber,
-        from: config.twilio.number,
-        timeout: config.bRingTimeoutSec,
-        twiml: legTwiml({ role: 'B', num: config.bNumber, lang: langOf(config.bNumber, config.langB), voice: config.voiceB, peer: aSid }),
-        statusCallback: `https://${config.publicHost}/b-status?peer=${encodeURIComponent(aSid)}`,
-        statusCallbackEvent: ['completed'],
-      });
-      bridge.outbound.set(aSid, b.sid);
-      log.log(`[voice] ${aSid} called in; dialing B as ${b.sid}`);
-      xml(legTwiml({ role: 'A', num: aNum, lang: aLang, voice: config.voiceA }));
-    } catch (err) {
-      log.error('[dial B]', maskNumbers(err.message)); // Twilio's errors can name the number
-      xml(sayTwiml('Sorry, we could not reach the other person. Please try again later.'));
-    }
+    const dialed = await dialB(xml, { aSid, aNum, aLang, bNumber: config.bNumber, bLang: langOf(config.bNumber, config.langB) });
+    if (!dialed) xml(unreachableTwiml());
   });
+
+  if (ivrOn) {
+    const digitsOf = (n) => String(n || '').replace(/\D/g, '');
+    // VOICE_A and VOICE_B are chosen for LANG_A and LANG_B; any other language gets Twilio's default.
+    const voiceFor = (lang) => (lang === config.langA ? config.voiceA : lang === config.langB ? config.voiceB : '');
+    // A miss on either step asks again; the third one ends the call.
+    const miss = (sid, call, again, langs) => {
+      if (++call.tries < ivr.MAX_TRIES) return again();
+      inMenu.end(sid);
+      log.log(`[ivr] ${sid} ended after ${ivr.MAX_TRIES} misses`);
+      return ivr.goodbyeTwiml(langs);
+    };
+
+    // Step 1: the key A pressed for their language.
+    app.post('/ivr/lang', verify, (req, res) => {
+      const xml = (x) => res.type('xml').send(x);
+      const sid = String(req.body.CallSid || '');
+      const call = inMenu.get(sid);
+      if (!call || call.lang) return xml(ivr.goodbyeTwiml(['en-US']));
+      const lang = ivr.pick(req.body.Digits);
+      if (!lang) return xml(miss(sid, call, () => ivr.menuTwiml({ retry: true }), config.ivr.langs));
+      Object.assign(call, { lang, tries: 0 });
+      directory?.set(call.from, lang); // asked once, remembered like a detected language
+      log.log(`[ivr] ${sid} chose ${lang}`);
+      xml(ivr.numberTwiml(lang));
+    });
+
+    // Step 2: B's number, typed on the keypad and ended with #.
+    app.post('/ivr/number', verify, async (req, res) => {
+      const xml = (x) => res.type('xml').send(x);
+      const aSid = String(req.body.CallSid || '');
+      const call = inMenu.get(aSid);
+      if (!call?.lang) return xml(ivr.goodbyeTwiml(['en-US']));
+      const bNumber = normalizeNumber(req.body.Digits, config.ivr);
+      // Not the caller's own number, nor ours: that would loop the call back into this server.
+      const own = [call.from, config.twilio.number].map(digitsOf).filter(Boolean);
+      const retry = () => xml(miss(aSid, call, () => ivr.numberTwiml(call.lang, { retry: true }), [call.lang]));
+      if (!bNumber || own.includes(digitsOf(bNumber))) {
+        log.log(`[ivr] ${aSid} typed a number that is not dialed (${maskNumbers(String(req.body.Digits || ''))})`);
+        return retry();
+      }
+      // Calls are only counted once they connect, so several can be in the menu at once.
+      if (busy()) {
+        inMenu.end(aSid);
+        log.log(`[ivr] ${aSid} refused: ${sec.maxActiveCalls} calls already in progress`);
+        return xml(refusedTwiml());
+      }
+      // B's language: remembered from an earlier call, else the other one of LANG_A/LANG_B.
+      const other = base(call.lang) === base(config.langB) ? config.langA : config.langB;
+      const bLang = langOf(bNumber, other);
+      const dialed = await dialB(xml, {
+        aSid, aNum: call.from, aLang: call.lang, aVoice: voiceFor(call.lang),
+        bNumber, bLang, bVoice: voiceFor(bLang), pin: true,
+      });
+      if (dialed) inMenu.end(aSid);
+      else retry(); // e.g. Twilio says the number doesn't exist
+    });
+  }
 
   // B's call ended. If B never answered, tell A and hang up.
   app.post('/b-status', verify, (req, res) => {
