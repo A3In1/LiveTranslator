@@ -26,7 +26,7 @@ Two separate Twilio calls, not one shared call: A calls the Twilio number, the s
 | 2. One leg translates | Done (`MODE=single`), streaming, tone prompt, 6 lines of context, timings | Same |
 | 3. Two legs bridged | Done (`MODE=bridge`) | Same |
 | 4. Interruptions and robustness | Done: interrupt stops generation, overlapping lines queued in order, Groq errors and timeouts ask the speaker to repeat, "one moment" filler, B not answering, either side hanging up, B cancelled if A hangs up first, reconnects keep the conversation | Same |
-| 5. Feasibility report | Logging and report done (`logs/latency.jsonl`, `npm run latency-report`). The live test with real speakers is the one step left | Phone test below |
+| 5. Feasibility report | Logging and report done (`logs/latency.jsonl`, `npm run latency-report`). The live test with real speakers is the one step left | `bash scripts/phone-test.sh` ([PHONE_TEST.md](PHONE_TEST.md)) |
 
 ## Next build: the streaming pipeline (`PIPELINE=stream`)
 
@@ -41,11 +41,13 @@ The architecture chosen in the pitch doc (Sarvam speech in and out, Groq gpt-oss
 
 ## Tested so far, without Twilio
 
-- 34 automated tests (`npm test`): the bridge in all three modes, interruption, ordering, errors, timeout, filler, hang-ups, no answer, token checks, Twilio webhook signatures, TwiML, the Groq request (with a fake Groq client), the latency summary, and a full call over real HTTP and WebSockets.
+- Automated tests (`npm test`, offline): both pipelines, the bridge in all three modes, interruption, ordering, errors, timeout, filler, hang-ups, no answer, token checks, Twilio webhook signatures, TwiML, the Groq request (with a fake Groq client), the latency summary, and a full call over real HTTP and WebSockets.
 - The simulator plays a scripted Hindi ⇄ English call, including Hinglish, both people talking at once, an interruption and a hang-up.
 - Not tested: real Twilio speech recognition and voices, real Groq output and delay (no key was available), and real phone networks.
 
 ## Phone test checklist (the step left for you)
+
+Run `bash scripts/phone-test.sh`. The wizard walks you through the accounts, `.env`, `npm run check` and the phases below, and writes your notes and the latency report to `logs/phone-test-*.md`. See [PHONE_TEST.md](PHONE_TEST.md). By hand:
 
 Before you start: `npm run check` shows no ✗, ngrok and `npm start` are running.
 
