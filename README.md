@@ -2,10 +2,14 @@
 
 Two people who speak different languages talk over ordinary phone calls, with a live translator in the middle.
 Person A calls a Twilio number, the server dials person B, and each person hears the other in their own language.
-Twilio ConversationRelay turns speech into text and text into speech. Groq does the translation.
+There are two ways to run it, set with `PIPELINE` in `.env`:
+
+- **`relay`** (default, the first build): Twilio ConversationRelay turns speech into text and text into speech, Groq translates.
+- **`stream`**: Twilio Media Streams carries the raw call audio; Sarvam hears it (Saaras v4) and speaks the translation (Bulbul v4 Flash), Groq gpt-oss-20b translates clause by clause while the person is still talking. Numbers and OTPs are kept exact, each phone number's language is remembered after the first call, and both people get a summary afterwards. Details, delay estimates and the first phone test: [docs/STREAMING.md](docs/STREAMING.md).
 
 ```
-A's phone ⇄ Twilio call leg A (STT/TTS, hi-IN) ⇄ server ⇄ Groq ⇄ server ⇄ Twilio call leg B (STT/TTS, en-US) ⇄ B's phone
+relay:  A's phone ⇄ Twilio (STT/TTS) ⇄ server ⇄ Groq ⇄ server ⇄ Twilio (STT/TTS) ⇄ B's phone
+stream: A's phone ⇄ Twilio audio ⇄ server: Sarvam STT → clauses → Groq → Sarvam TTS ⇄ Twilio audio ⇄ B's phone
 ```
 
 Everything except the live phone call can be tested on your computer today, with no accounts: see [Test without Twilio](#test-without-twilio).
@@ -17,18 +21,20 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install
-npm test                                # 40 tests: bridge logic, webhooks, a full call over real sockets
+npm test                                # 58 tests: both pipelines, webhooks, full calls over real sockets
 npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
 npm run simulate -- --interactive       # type what A or B says yourself
 npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
 npm run simulate -- --mode single       # phase 2, one caller hears their words translated
 npm run simulate -- --no-answer         # B never picks up
+npm run simulate:stream                 # streaming pipeline: Hindi ⇄ Kannada call over fake Media Streams
 ```
 
 The simulator runs the real server with a fake Twilio client. Two fake phones send the same WebSocket messages ConversationRelay sends (`setup`, `prompt`, `interrupt`) and print what each person would hear.
 
 Without a Groq key it uses a mock translator that just tags each line, like `[hi-IN→en-US] नमस्ते`.
 With `GROQ_API_KEY` set in `.env`, the same commands use real Groq translation, so you can check translation quality and model latency before you have Twilio credits.
+`npm run simulate:stream` streams 8 kHz audio in real time through the `/media` path and uses Sarvam when `SARVAM_API_KEY` is set (see [docs/STREAMING.md](docs/STREAMING.md)).
 
 ## What you need to set up for the phone test
 
@@ -37,6 +43,7 @@ With `GROQ_API_KEY` set in `.env`, the same commands use real Groq translation, 
 3. **Turn on ConversationRelay.** In the Twilio Console, accept the *Predictive and Generative AI/ML Features Addendum* (Voice → Settings → General).
 4. **Calling India?** Enable India in Voice → Settings → Geo Permissions. Some Indian carriers hide or block caller ID from international numbers, so make one test call to B's number early.
 5. **Groq API key** from console.groq.com.
+5b. **For `PIPELINE=stream`: a Sarvam API key** from dashboard.sarvam.ai. Step 3 (ConversationRelay) is then not needed.
 6. **ngrok**: install it, then `ngrok config add-authtoken <token>`.
 7. **`.env`**: `cp .env.example .env`, then fill in your values. `.env` is ignored by git; never commit it.
 
@@ -120,12 +127,20 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | `src/bridge.js` | Pairs the two call legs and routes each line, translated, to the other person |
 | `src/translator.js` | Groq streaming translation and the offline mock |
 | `src/phrases.js` | System messages (English, Hindi, others translated on demand) |
-| `src/twiml.js` | ConversationRelay TwiML |
+| `src/twiml.js` | ConversationRelay and Media Streams TwiML |
+| `src/stream-bridge.js` | The streaming pipeline: audio in, clauses, translation, audio out, barge-in |
+| `src/stt/`, `src/tts/` | Sarvam speech in and out over WebSockets, and offline stand-ins |
+| `src/clauses.js` | Cuts live transcripts into clauses to translate early |
+| `src/guard.js` | Keeps numbers, OTPs and amounts exact through translation |
+| `src/directory.js`, `src/langs.js` | Each phone number's language; language codes and detection |
+| `src/summary.js` | The after-call summary, optionally texted |
+| `src/providers.js` | Picks real providers or stand-ins from the keys in `.env` |
+| `src/media/` | mu-law audio and WAV files |
 | `src/latency.js` | Per-turn timing log and summary |
 | `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
-| `scripts/` | `simulate`, `check` and `latency-report` |
+| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check` and `latency-report` |
 | `test/` | Automated tests |
 
 ## Not built yet
 
-A language-picker menu, more than two people, voice cloning, call recording, a database and a dashboard. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+More than two people, voice cloning, call recording, a database and a dashboard. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).

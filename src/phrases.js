@@ -1,4 +1,4 @@
-// Fixed lines the system says on its own. English and Hindi are written out so they play
+// Fixed lines the system says on its own. English, Hindi and Kannada are written out so they play
 // instantly and still work if the translator is down. Other languages are translated
 // once from English and cached; English is the fallback.
 const PHRASES = {
@@ -27,6 +27,20 @@ const PHRASES = {
     oneMoment: 'एक पल।',
     echoReady: 'इको टेस्ट। कुछ बोलिए, आपकी बात दोहराई जाएगी।',
     singleReady: 'अनुवाद टेस्ट। बोलिए, आपको अनुवाद सुनाई देगा।',
+  },
+  // Kannada: written for this project; worth a check by a native speaker before a public demo.
+  kn: {
+    aiNotice: 'ಈ ಕರೆಯನ್ನು AI ಅನುವಾದಿಸುತ್ತಿದೆ.',
+    waitForPeer: 'ದಯವಿಟ್ಟು ಕಾಯಿರಿ, ಇನ್ನೊಬ್ಬರನ್ನು ಸಂಪರ್ಕಿಸುತ್ತಿದ್ದೇವೆ.',
+    onCall: 'ನೀವು ಲೈವ್ ಅನುವಾದ ಕರೆಯಲ್ಲಿದ್ದೀರಿ. ಈಗ ಮಾತನಾಡಿ.',
+    peerJoined: 'ಇನ್ನೊಬ್ಬರು ಕರೆಗೆ ಸೇರಿದ್ದಾರೆ. ಈಗ ನೀವು ಮಾತನಾಡಬಹುದು.',
+    peerNotJoined: 'ಇನ್ನೊಬ್ಬರು ಇನ್ನೂ ಸೇರಿಲ್ಲ. ದಯವಿಟ್ಟು ಕಾಯಿರಿ.',
+    peerNoAnswer: 'ಇನ್ನೊಬ್ಬರು ಕರೆ ಸ್ವೀಕರಿಸಲಿಲ್ಲ. ಧನ್ಯವಾದಗಳು.',
+    peerLeft: 'ಇನ್ನೊಬ್ಬರು ಕರೆ ಕಡಿತಗೊಳಿಸಿದ್ದಾರೆ. ಧನ್ಯವಾದಗಳು.',
+    repeat: 'ಕ್ಷಮಿಸಿ, ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.',
+    oneMoment: 'ಒಂದು ಕ್ಷಣ.',
+    echoReady: 'ಎಕೋ ಪರೀಕ್ಷೆ. ಏನಾದರೂ ಹೇಳಿ, ಅದನ್ನು ಮತ್ತೆ ಕೇಳುತ್ತೀರಿ.',
+    singleReady: 'ಅನುವಾದ ಪರೀಕ್ಷೆ. ಮಾತನಾಡಿ, ನಿಮಗೆ ಅನುವಾದ ಕೇಳಿಸುತ್ತದೆ.',
   },
 };
 

@@ -7,14 +7,18 @@
 //   bridge — phases 3+: two legs, A ⇄ B translated both ways.
 const crypto = require('crypto');
 const { createPhrasebook } = require('./phrases');
+const { guardTranslator } = require('./guard');
 
-function createBridge({ config, translate, hangup = async () => {}, latency, log = console, requireToken = true }) {
+function createBridge({ config, translate, hangup = async () => {}, latency, log = console, requireToken = true, summarizer }) {
   const sessions = new Map(); // callSid -> session
   const outbound = new Map(); // A's callSid -> B's callSid (known before B answers)
   const tokens = new Map(); // one-time WebSocket token -> { exp, sid }
   const aiNotice = config.aiNotice ?? { enabled: false, text: {} };
   const phrasebook = createPhrasebook(translate, { aiNotice: aiNotice.text });
+  // Numbers are taken out before translation and put back exactly (GUARD=off to turn off).
+  const translateTurn = config.guard === false ? translate : guardTranslator(translate);
   let turnCounter = 0;
+  let convCounter = 0;
   // Languages without written-out lines get them translated now, so the first call doesn't wait.
   for (const lang of new Set([config.langA, config.langB].filter(Boolean))) phrasebook.warm(lang);
 
@@ -74,7 +78,7 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
       if (!sent && !signal.aborted && line) { sayNow(dst, line); filler = true; }
     }, config.fillerMs);
     try {
-      for await (const token of translate(text, from, to, history, signal)) {
+      for await (const token of translateTurn(text, from, to, history, signal)) {
         if (signal.aborted) break;
         if (!sent) {
           const now = Date.now();
@@ -119,6 +123,7 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
     }
     const history = [...src.history];
     src.history.push(`${src.lang}: ${text}`);
+    src.conv.lines.push({ role: src.role, lang: src.lang, text });
     while (src.history.length > config.historyTurns) src.history.shift();
     return enqueue(dst, () => speakTurn(src, dst, text, src.lang, dst.listenLang, history, promptAt));
   }
@@ -144,14 +149,17 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
       sid, ws, lang,
       listenLang: p.ttsLang || lang,
       peer: p.peer || outbound.get(sid),
+      role: p.role || 'A', num: p.num || '',
       history: [], queue: Promise.resolve(), abort: null, peerGone: false,
+      conv: { id: `conv-${++convCounter}`, legs: [], lines: [], ended: false },
     };
     const old = sessions.get(sid);
     if (old) { // the same call reconnected: keep its conversation
       s.history = old.history;
       s.peer = old.peer;
+      s.conv = old.conv;
       old.abort?.abort();
-    }
+    } else s.conv.legs.push({ sid, role: s.role, num: s.num, lang: s.listenLang });
     sessions.set(sid, s);
     log.log(`[ws] ${sid} connected (${config.mode}, speaks ${s.lang}, hears ${s.listenLang})`);
     phrasebook.warm?.(s.listenLang);
@@ -169,6 +177,8 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
       if (peer) {
         peer.peer = sid;
         s.history = peer.history; // one shared context per conversation
+        peer.conv.legs.push(...s.conv.legs);
+        s.conv = peer.conv;
         notice(s.peer, 'peerJoined');
         notice(sid, 'onCall');
       } else {
@@ -185,6 +195,11 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
     outbound.delete(sid);
     s.abort?.abort();
     log.log(`[ws] ${sid} closed`);
+    // After the call, each person gets a short summary in their language (not for echo tests).
+    if (!s.conv.ended && config.mode !== 'echo') {
+      s.conv.ended = true;
+      summarizer?.onCallEnd(s.conv).catch((err) => log.error('[summary]', err.message));
+    }
     if (config.mode !== 'bridge' || s.peerGone) return;
     if (sessions.has(s.peer)) goodbye(s.peer, 'peerLeft');
     else if (s.peer) hangup(s.peer); // B is still ringing: cancel it

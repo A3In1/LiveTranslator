@@ -3,6 +3,9 @@
 //   npm run check
 const { loadConfig, missingForPhone } = require('../src/config');
 const { createGroqTranslator } = require('../src/translator');
+const { createSarvamTts } = require('../src/tts/sarvam');
+const { createSarvamStt } = require('../src/stt/sarvam');
+const { frames } = require('../src/media/mulaw');
 
 try { process.loadEnvFile('.env'); } catch { console.log('! No .env file yet: copy .env.example to .env and fill it in.\n'); }
 
@@ -13,7 +16,7 @@ const info = (m) => console.log(`- ${m}`);
 async function main() {
   let config;
   try { config = loadConfig(); } catch (err) { return bad(err.message); }
-  info(`MODE=${config.mode}, A speaks ${config.langA}, B speaks ${config.langB}, model ${config.groq.model}`);
+  info(`MODE=${config.mode}, PIPELINE=${config.pipeline}, A speaks ${config.langA}, B speaks ${config.langB}, model ${config.groq.model}`);
   const missing = missingForPhone(config);
   if (missing.length) bad(`Missing for a phone test: ${missing.join(', ')}`); else ok('All settings for this mode are filled in');
 
@@ -29,6 +32,9 @@ async function main() {
       ok(`Groq translated "नमस्ते, आप कैसे हैं?" → "${out.trim()}" (first token ${first} ms, all ${Date.now() - t0} ms)`);
     } catch (err) { bad(`Groq call failed: ${err.message}`); }
   } else info('GROQ_API_KEY not set: skipping the translation check');
+
+  if (config.sarvam.apiKey) await checkSarvam(config);
+  else if (config.pipeline === 'stream') info('SARVAM_API_KEY not set: skipping the Sarvam check (the stream pipeline needs it for phone calls)');
 
   if (config.twilio.accountSid && config.twilio.authToken) {
     try {
@@ -56,6 +62,42 @@ async function main() {
       ok(`Server reachable through https://${config.publicHost} (mode ${body.mode})`);
     } catch { info(`https://${config.publicHost}/health did not answer: start ngrok and "npm start" first`); }
   }
+}
+
+// Says a Kannada line with Sarvam's voice, then feeds that audio, at phone speed, to Sarvam's
+// recognizer with the language left on auto: checks the key, both models, 8 kHz mu-law and
+// language detection in one go, and times each.
+async function checkSarvam(config) {
+  const text = 'ನಮಸ್ಕಾರ, ಫ್ಲಾಟ್ ಸಂಖ್ಯೆ ಹನ್ನೆರಡು.';
+  let audio;
+  try {
+    const s = createSarvamTts({ apiKey: config.sarvam.apiKey, model: config.sarvam.ttsModel, voices: config.sarvam.voices, log: { error() {} } }).open({ lang: 'kn-IN' });
+    const t0 = Date.now();
+    let first = null;
+    const chunks = [];
+    try { for await (const c of s.synth(text)) { first ??= Date.now() - t0; chunks.push(c); } } finally { s.close(); }
+    audio = Buffer.concat(chunks);
+    ok(`Sarvam voice (${config.sarvam.ttsModel}) said a Kannada line: first audio ${first} ms, ${(audio.length / 8000).toFixed(1)} s of 8 kHz audio`);
+  } catch (err) { return bad(`Sarvam text-to-speech failed: ${err.message}`); }
+
+  let stt;
+  try {
+    stt = createSarvamStt({ apiKey: config.sarvam.apiKey, model: config.sarvam.sttModel, streamType: config.sarvam.sttStreamType, silenceMs: config.sarvam.silenceMs, log: { error() {} } }).open({});
+    const result = await new Promise((resolve, reject) => {
+      let endAt = null;
+      const timer = setTimeout(() => reject(new Error('no transcript within 15 s')), 15000);
+      stt.on('final', (f) => { clearTimeout(timer); resolve({ ...f, ms: endAt ? Date.now() - endAt : null }); });
+      stt.on('error', (e) => { if (e.fatal) { clearTimeout(timer); reject(e); } });
+      const fr = [...frames(Buffer.concat([audio, Buffer.alloc(8000 * 2, 0xff)]))]; // then 2 s of silence
+      let i = 0;
+      const tick = setInterval(() => {
+        if (i >= fr.length) return clearInterval(tick);
+        stt.write(fr[i++]);
+        if (i * 160 >= audio.length && !endAt) endAt = Date.now();
+      }, 20);
+    });
+    ok(`Sarvam recognizer (${config.sarvam.sttModel}) heard: "${result.text}" (language ${result.language || 'not reported'}, final ${result.ms} ms after the speech ended)`);
+  } catch (err) { bad(`Sarvam speech-to-text failed: ${err.message}`); } finally { stt?.close(); }
 }
 
 main();

@@ -4,7 +4,9 @@ const SYSTEM = (from, to) => `You are a live phone interpreter. Translate what t
 Keep the tone, emotion, politeness level and intent (e.g. formal "aap" vs informal "tu"). Translate idioms by meaning, not word for word.
 The input is a speech-to-text transcript: it may have recognition errors or code-mixing (e.g. Hinglish). Infer what was meant.
 If the speaker is already speaking ${to}, repeat it as is.
-Output ONLY the translation as natural spoken ${to}, in that language's native script. No quotes, notes or explanations.`;
+Output ONLY the translation as natural spoken ${to}, in that language's native script. No quotes, notes or explanations.
+Tokens like [#1] stand for exact numbers: copy each one unchanged into the translation, in the right place.
+Keep names, brand names, shop names, places and landmarks as they are (in the target script); never translate their meaning.`;
 
 function buildMessages(text, from, to, history) {
   const context = history.length

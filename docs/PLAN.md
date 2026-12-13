@@ -28,6 +28,17 @@ Two separate Twilio calls, not one shared call: A calls the Twilio number, the s
 | 4. Interruptions and robustness | Done: interrupt stops generation, overlapping lines queued in order, Groq errors and timeouts ask the speaker to repeat, "one moment" filler, B not answering, either side hanging up, B cancelled if A hangs up first, reconnects keep the conversation | Same |
 | 5. Feasibility report | Logging and report done (`logs/latency.jsonl`, `npm run latency-report`). The live test with real speakers is the one step left | Phone test below |
 
+## Next build: the streaming pipeline (`PIPELINE=stream`)
+
+The architecture chosen in the pitch doc (Sarvam speech in and out, Groq gpt-oss-20b clause by clause, Twilio Media Streams) is built alongside the relay pipeline above, which stays as the fallback. Its four phases:
+
+| Phase | Status |
+|---|---|
+| 1. Media Streams path: audio in and out over `/media`, Sarvam recognizer and voice, one-time tokens, echo mode | Built, tested with stand-ins and a fake Sarvam server |
+| 2. Clause-by-clause translation, barge-in with `clear`, per-stage delay log | Built, tested with stand-ins |
+| 3. Exact numbers and OTPs, each number's language remembered (detected from the first words), after-call summary (SMS off by default) | Built, tested |
+| 4. Real-provider tuning and the phone test | Needs the Sarvam and Groq keys and a Twilio line: see [STREAMING.md](STREAMING.md) |
+
 ## Tested so far, without Twilio
 
 - 34 automated tests (`npm test`): the bridge in all three modes, interruption, ordering, errors, timeout, filler, hang-ups, no answer, token checks, Twilio webhook signatures, TwiML, the Groq request (with a fake Groq client), the latency summary, and a full call over real HTTP and WebSockets.
