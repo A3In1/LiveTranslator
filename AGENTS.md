@@ -13,6 +13,7 @@ How to work on LiveTranslator, for people and coding agents. Read [README.md](RE
 
 ```bash
 npm ci && npm test        # all tests, offline (fake Twilio, Groq, Sarvam), about 40 s. CI runs this on Node 22 and 24
+npm audit --audit-level=high      # CI fails on any high or critical advisory
 node --test test/config.test.js   # one file
 npm run simulate          # scripted relay call between two fake phones, offline
 npm run simulate:stream   # scripted stream call over fake Media Streams, offline
