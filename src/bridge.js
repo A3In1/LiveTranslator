@@ -5,47 +5,28 @@
 //   echo   — phase 1: one leg, your words are read back to you.
 //   single — phase 2: one leg, you hear your words translated (LANG_A → LANG_B).
 //   bridge — phases 3+: two legs, A ⇄ B translated both ways.
-const crypto = require('crypto');
-const { createPhrasebook } = require('./phrases');
+const { createCallPhrasebook } = require('./phrases');
 const { guardTranslator } = require('./guard');
+const { createTokenStore } = require('./tokens');
+const { enqueue: enqueueOn, settle: settleAll } = require('./queue');
+const { parseMessage } = require('./util');
 
 function createBridge({ config, translate, hangup = async () => {}, latency, log = console, requireToken = true, summarizer }) {
   const sessions = new Map(); // callSid -> session
   const outbound = new Map(); // A's callSid -> B's callSid (known before B answers)
-  const tokens = new Map(); // one-time WebSocket token -> { exp, sid }
+  // WebSocket access tokens: only legs started by our own TwiML may connect.
+  const tokens = createTokenStore({ ttlMs: config.tokenTtlMs });
   const aiNotice = config.aiNotice ?? { enabled: false, text: {} };
-  const phrasebook = createPhrasebook(translate, { aiNotice: aiNotice.text });
+  const phrasebook = createCallPhrasebook(config, translate);
   // Numbers are taken out before translation and put back exactly (GUARD=off to turn off).
   const translateTurn = config.guard === false ? translate : guardTranslator(translate);
+  const enqueue = (dst, job) => enqueueOn(dst, job, log);
   let turnCounter = 0;
   let convCounter = 0;
-  // Languages without written-out lines get them translated now, so the first call doesn't wait.
-  for (const lang of new Set([config.langA, config.langB].filter(Boolean))) phrasebook.warm(lang);
-
-  // --- WebSocket access tokens: only legs started by our own TwiML may connect. ---
-  function issueToken() {
-    const now = Date.now();
-    for (const [t, v] of tokens) if (v.exp < now) tokens.delete(t);
-    const t = crypto.randomBytes(16).toString('hex');
-    tokens.set(t, { exp: now + config.tokenTtlMs, sid: null });
-    return t;
-  }
-  function checkToken(t, sid) {
-    const v = t && tokens.get(t);
-    if (!v || v.exp < Date.now()) return false;
-    if (v.sid && v.sid !== sid) return false; // a token belongs to one call (reconnects of that call are fine)
-    v.sid = sid;
-    return true;
-  }
 
   // --- speaking ---
   function send(s, msg) {
     if (s.ws.readyState === 1) s.ws.send(JSON.stringify(msg));
-  }
-  // Everything spoken to one listener plays in order, never interleaved.
-  function enqueue(dst, job) {
-    dst.queue = dst.queue.then(job).catch((err) => log.error('[queue]', err.message));
-    return dst.queue;
   }
   // extra: per-message ConversationRelay options, e.g. { interruptible: false }.
   function sayNow(dst, text, extra) {
@@ -111,9 +92,10 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
 
   function relay(sid, text, promptAt = Date.now()) {
     const src = sessions.get(sid);
-    if (!src || !text?.trim()) return;
+    if (!src || typeof text !== 'string' || !text.trim()) return;
     text = text.trim();
-    log.log(`[${sid} ${src.lang}] ${text}`);
+    // What people say holds addresses and codes: only printed with LOG_TRANSCRIPTS=on.
+    log.log(`[${sid} ${src.lang}] ${config.logTranscripts ? text : `(${text.length} chars)`}`);
     if (config.mode === 'echo') return enqueue(src, () => sayNow(src, text));
 
     let dst = src;
@@ -138,8 +120,8 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
 
   function setup(ws, msg) {
     const sid = msg.callSid;
-    const p = msg.customParameters || {};
-    if (requireToken && !checkToken(p.token, sid)) {
+    const p = msg.customParameters && typeof msg.customParameters === 'object' ? msg.customParameters : {};
+    if (typeof sid !== 'string' || !sid || (requireToken && !tokens.check(p.token, sid))) {
       log.error(`[ws] rejected connection for ${sid}: missing or invalid token`);
       ws.close(1008, 'invalid token');
       return null;
@@ -211,41 +193,46 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
     else hangup(aSid);
   }
 
+  function onMessage(ws, msg, sid) {
+    if (msg.type === 'setup') return sid ? sid : setup(ws, msg) ?? undefined; // one setup per socket
+    if (!sid) return sid; // nothing is accepted before a valid setup
+    switch (msg.type) {
+      case 'prompt':
+        if (msg.last === false) return sid; // partial transcript; wait for the final one
+        relay(sid, msg.voicePrompt);
+        break;
+      case 'interrupt': // the listener talked over the playback: stop generating it
+        sessions.get(sid)?.abort?.abort();
+        break;
+      case 'error':
+        log.error(`[relay error ${sid}]`, String(msg.description ?? '').slice(0, 300));
+        break;
+      default: // dtmf, info: not used yet
+    }
+    return sid;
+  }
+
   function attach(ws) {
     let sid;
+    // A socket that doesn't identify itself soon is closed, so idle strangers can't hold connections.
+    const setupTimer = setTimeout(() => { if (!sid) ws.close(1008, 'no setup'); }, config.security?.setupTimeoutMs ?? 10000);
+    setupTimer.unref?.();
     ws.on('message', (raw) => {
-      let msg;
-      try { msg = JSON.parse(raw); } catch { return; }
-      if (msg.type === 'setup') { sid = setup(ws, msg) ?? undefined; return; }
-      if (!sid) return; // nothing is accepted before a valid setup
-      switch (msg.type) {
-        case 'prompt':
-          if (msg.last === false) return; // partial transcript; wait for the final one
-          relay(sid, msg.voicePrompt);
-          break;
-        case 'interrupt': // the listener talked over the playback: stop generating it
-          sessions.get(sid)?.abort?.abort();
-          break;
-        case 'error':
-          log.error(`[relay error ${sid}]`, msg.description);
-          break;
-        default: // dtmf, info: not used yet
-      }
+      const msg = parseMessage(raw);
+      if (!msg) return;
+      try { sid = onMessage(ws, msg, sid); } catch (err) { log.error(`[ws ${sid ?? 'new'}]`, err.message); }
     });
-    ws.on('close', () => { if (sid) closed(sid, ws); });
+    ws.on('close', () => { clearTimeout(setupTimer); if (sid) closed(sid, ws); });
     ws.on('error', (err) => log.error('[ws]', err.message));
   }
 
-  // Waits until everything queued for every listener has been sent (tests and simulator).
-  async function settle() {
-    let before;
-    do {
-      before = [...sessions.values()].map((s) => s.queue);
-      await Promise.all(before);
-    } while ([...sessions.values()].some((s, i) => s.queue !== before[i]));
-  }
+  // Calls in progress (one per caller), for the limit on calls at once.
+  const activeCalls = () => [...sessions.values()].filter((s) => s.role === 'A').length;
 
-  return { attach, sessions, outbound, issueToken, notice, noAnswer, relay, settle, phrasebook };
+  return {
+    attach, sessions, outbound, issueToken: tokens.issue, notice, noAnswer, relay, activeCalls, phrasebook,
+    settle: () => settleAll(sessions),
+  };
 }
 
 module.exports = { createBridge };

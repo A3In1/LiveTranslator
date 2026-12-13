@@ -18,7 +18,7 @@ const DEFAULT_URL = 'wss://api.sarvam.ai/speech-to-text-realtime/ws';
 
 function createSarvamStt({
   apiKey, url = DEFAULT_URL, model = 'saaras:v4', streamType = 'fast', mode = 'transcribe',
-  silenceMs = 500, chunkMs = 100, prompt = '', log = console, WebSocketImpl = WebSocket,
+  silenceMs = 500, chunkMs = 100, log = console, WebSocketImpl = WebSocket,
 } = {}) {
   function open({ lang } = {}) {
     const ev = new EventEmitter();
@@ -40,7 +40,6 @@ function createSarvamStt({
         encoding: 'mulaw', sample_rate: '8000',
         endpointing: 'vad', silence_duration_ms: String(silenceMs),
       });
-      if (prompt) q.set('prompt', prompt);
       ws = new WebSocketImpl(`${url}?${q}`, { headers: { 'Api-Subscription-Key': apiKey } });
       ws.on('open', () => {
         ready = true;
@@ -111,4 +110,4 @@ function createSarvamStt({
   return { open, name: `sarvam ${model} (${streamType})` };
 }
 
-module.exports = { createSarvamStt, DEFAULT_URL };
+module.exports = { createSarvamStt };

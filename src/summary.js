@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { protect, restore } = require('./guard');
 const { base } = require('./phrases');
+const { lazyGroqClient, modelOptions } = require('./groq');
+const { maskNumbers } = require('./util');
 
 const LANG_NAMES = { en: 'English', hi: 'Hindi (Devanagari script)', kn: 'Kannada (Kannada script)', ta: 'Tamil', te: 'Telugu', bn: 'Bengali', mr: 'Marathi', ja: 'Japanese' };
 const langName = (l) => LANG_NAMES[base(l)] || l;
@@ -19,12 +21,10 @@ function transcript(conv) {
 
 // complete(messages, signal) -> Promise<string>. Groq's chat API, not streamed.
 function createGroqCompleter({ apiKey, model, reasoningEffort = 'low', client } = {}) {
-  let groq = client;
+  const groq = lazyGroqClient(apiKey, client);
   return async function complete(messages, signal) {
-    if (!groq) { const Groq = require('groq-sdk'); groq = new Groq({ apiKey, maxRetries: 1 }); }
-    const body = { model, temperature: 0.2, messages };
-    if (/^openai\/gpt-oss/.test(model)) Object.assign(body, { reasoning_effort: reasoningEffort, include_reasoning: false });
-    const res = await groq.chat.completions.create(body, { signal });
+    const body = { model, temperature: 0.2, messages, ...modelOptions(model, reasoningEffort) };
+    const res = await groq().chat.completions.create(body, { signal });
     return res.choices?.[0]?.message?.content?.trim() || '';
   };
 }
@@ -49,7 +49,8 @@ async function summarize(conv, lang, complete, { timeoutMs = 15000 } = {}) {
 
 // onCallEnd(conv) writes a summary for each person in their language, logs it, and texts it to
 // them when SMS_SUMMARY is on. conv: { id, legs: [{ role, num, lang }], lines: [{ role, lang, text }] }
-function createSummarizer({ complete, sendSms, enabled = true, sms = false, file = '', log = console, onSummary } = {}) {
+// logText: print the summary itself to the console. Off by default: summaries hold addresses and codes.
+function createSummarizer({ complete, sendSms, enabled = true, sms = false, file = '', log = console, onSummary, logText = false } = {}) {
   async function onCallEnd(conv) {
     if (!enabled || !conv.lines.length) return [];
     const out = [];
@@ -64,11 +65,18 @@ function createSummarizer({ complete, sendSms, enabled = true, sms = false, file
       if (!text) continue;
       const rec = { ts: new Date().toISOString(), call: conv.id, role: leg.role, lang, text, sms: 'off' };
       if (sms && leg.num && sendSms) {
-        try { await sendSms(leg.num, text); rec.sms = 'sent'; } catch (err) { rec.sms = `failed: ${err.message}`; log.error?.(`[summary] SMS to ${leg.role} failed: ${err.message}`); }
+        try { await sendSms(leg.num, text); rec.sms = 'sent'; } catch (err) {
+          // Twilio's error text can name the phone number; the log and the file must not.
+          rec.sms = `failed: ${maskNumbers(err.message)}`;
+          log.error?.(`[summary] SMS to ${leg.role} failed: ${maskNumbers(err.message)}`);
+        }
       } else if (sms) rec.sms = 'no number';
-      log.log?.(`[summary] ${leg.role} (${lang}, SMS ${rec.sms}): ${text}`);
+      log.log?.(`[summary] ${leg.role} (${lang}, SMS ${rec.sms})${logText ? `: ${text}` : ''}`);
       if (file) {
-        try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, JSON.stringify(rec) + '\n'); } catch (err) { log.error?.(`[summary] ${err.message}`); }
+        try {
+          fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+          fs.appendFileSync(file, JSON.stringify(rec) + '\n', { mode: 0o600 }); // only this user can read it
+        } catch (err) { log.error?.(`[summary] ${err.message}`); }
       }
       onSummary?.(rec);
       out.push(rec);
@@ -78,4 +86,4 @@ function createSummarizer({ complete, sendSms, enabled = true, sms = false, file
   return { onCallEnd };
 }
 
-module.exports = { createSummarizer, createGroqCompleter, createMockCompleter, summarize, transcript, SUMMARY_SYSTEM };
+module.exports = { createSummarizer, createGroqCompleter, createMockCompleter, summarize };

@@ -72,50 +72,54 @@ function spellDigits(digits, lang) {
   return groups.map((g) => [...g].map((d) => words[Number(d)]).join(' ')).join(', ');
 }
 
-// Puts the numbers back. mode 'spoken' spells long numbers out in `lang`; 'written' keeps digits.
-function restore(text, items, lang, { mode = 'spoken' } = {}) {
-  const used = new Set();
-  const render = (it) => (mode === 'spoken' && it.spell ? spellDigits(it.digits, lang) : it.value);
-  let out = String(text).replace(PLACEHOLDER, (m, id) => {
+// How one number is put back: spelled out in `lang` when long and mode is 'spoken', else as written.
+const render = (it, lang, mode = 'spoken') => (mode === 'spoken' && it.spell ? spellDigits(it.digits, lang) : it.value);
+
+// Replaces the placeholders in `text`, noting in `used` which numbers were put back.
+function fill(text, items, lang, mode, used) {
+  return String(text).replace(PLACEHOLDER, (m, id) => {
     const it = items.find((x) => x.id === Number(id));
     if (!it) return '';
     used.add(it.id);
-    return render(it);
+    return render(it, lang, mode);
   });
-  // If the translator dropped a number, it is said at the end rather than lost.
-  const missing = items.filter((it) => !used.has(it.id));
-  if (missing.length) out = `${out.trim()} ${missing.map(render).join(', ')}`;
+}
+
+// The numbers the translator dropped, said at the end rather than lost.
+function leftOver(items, lang, mode, used) {
+  return items.filter((it) => !used.has(it.id)).map((it) => render(it, lang, mode)).join(', ');
+}
+
+// Puts the numbers back. mode 'spoken' spells long numbers out in `lang`; 'written' keeps digits.
+function restore(text, items, lang, { mode = 'spoken' } = {}) {
+  const used = new Set();
+  let out = fill(text, items, lang, mode, used);
+  const missing = leftOver(items, lang, mode, used);
+  if (missing) out = `${out.trim()} ${missing}`;
   return out.replace(/\s+([,.।?!])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
-// Wraps a translator (async generator) so every line goes through the guard. The translation is
-// collected, then restored, so a placeholder split across two tokens can't leak out.
-// streamOut: yield the restored text in one piece (stream pipeline) or as soon as it is safe (relay).
+// Wraps a translator (async generator) so every line goes through the guard. Text is passed on as
+// soon as it holds no half-finished placeholder, so one split across two tokens can't leak out.
 function guardTranslator(translate, { onItems } = {}) {
   return async function* guarded(text, from, to, history, signal) {
     const { text: safe, items } = protect(text);
     if (!items.length) { yield* translate(text, from, to, history, signal); return; }
     onItems?.(items, { text, from, to });
     const used = new Set();
-    const fill = (s) => s.replace(PLACEHOLDER, (m, id) => {
-      const it = items.find((x) => x.id === Number(id));
-      if (!it) return '';
-      used.add(it.id);
-      return it.spell ? spellDigits(it.digits, to) : it.value;
-    });
     let pending = '';
     for await (const tok of translate(safe, from, to, history, signal)) {
       pending += tok;
       // Everything before an unclosed "[" can go out now; the rest waits until it closes.
       const open = pending.lastIndexOf('[');
       const cut = open >= 0 && !pending.slice(open).includes(']') ? open : pending.length;
-      if (cut > 0) { yield fill(pending.slice(0, cut)); pending = pending.slice(cut); }
+      if (cut > 0) { yield fill(pending.slice(0, cut), items, to, 'spoken', used); pending = pending.slice(cut); }
     }
-    const tail = fill(pending);
-    const missing = items.filter((it) => !used.has(it.id));
-    const extra = missing.length ? ` ${missing.map((it) => (it.spell ? spellDigits(it.digits, to) : it.value)).join(', ')}` : '';
+    const tail = fill(pending, items, to, 'spoken', used);
+    const missing = leftOver(items, to, 'spoken', used);
+    const extra = missing ? ` ${missing}` : '';
     if (tail || extra) yield tail + extra;
   };
 }
 
-module.exports = { protect, restore, spellDigits, guardTranslator, spokenToDigits, toAscii, DIGIT_WORDS, PLACEHOLDER };
+module.exports = { protect, restore, spellDigits, guardTranslator, spokenToDigits, toAscii };

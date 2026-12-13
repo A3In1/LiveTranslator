@@ -2,16 +2,11 @@
 // "en-US" is sent to Sarvam as "en-IN"; the rest of the app keeps using whatever LANG_A/LANG_B say.
 const { base } = require('./phrases');
 
-// Languages Sarvam's realtime speech recognition and Bulbul v4 Flash both cover (Sarvam docs, Dec 2026).
-const SARVAM_LANGS = ['hi', 'kn', 'en', 'bn', 'ta', 'te', 'gu', 'ml', 'mr', 'pa', 'od'];
-
 function sarvamCode(lang) {
   const b = base(lang);
   if (b === 'or') return 'od-IN';
   return `${b}-IN`;
 }
-
-const sarvamSupports = (lang) => SARVAM_LANGS.includes(base(lang) === 'or' ? 'od' : base(lang));
 
 // Guesses the language of a transcript from its script. Used by the mock recognizer, and as a
 // fallback when the recognizer does not say which language it heard.
@@ -35,4 +30,4 @@ function matchLang(detected, allowed) {
   return allowed.find((l) => base(l) === base(detected)) || null;
 }
 
-module.exports = { sarvamCode, sarvamSupports, detectByScript, matchLang, SARVAM_LANGS };
+module.exports = { sarvamCode, detectByScript, matchLang };

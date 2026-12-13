@@ -64,4 +64,4 @@ function createClauseCutter({ minWords = 4, maxWords = 14 } = {}) {
   return { partial, final, reset, get sentWords() { return sent; } };
 }
 
-module.exports = { createClauseCutter, JOINERS };
+module.exports = { createClauseCutter };

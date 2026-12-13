@@ -96,4 +96,12 @@ function createPhrasebook(translate, overrides = {}) {
   return { instant, get, warm, cache };
 }
 
-module.exports = { PHRASES, createPhrasebook, base };
+// The phrasebook a call bridge uses: the AI notice wording from the config, and the two configured
+// languages translated ahead of time so the first call doesn't wait.
+function createCallPhrasebook(config, translate) {
+  const phrasebook = createPhrasebook(translate, { aiNotice: config.aiNotice?.text ?? {} });
+  for (const lang of new Set([config.langA, config.langB].filter(Boolean))) phrasebook.warm(lang);
+  return phrasebook;
+}
+
+module.exports = { createPhrasebook, createCallPhrasebook, base };
