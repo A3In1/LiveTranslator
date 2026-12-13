@@ -1,0 +1,33 @@
+# What can be built after the MVP
+
+Ranked by how much each one moves the project forward once the phone test has been run. The first group matters for any real use; the rest depend on what the test shows.
+
+## 1. Worth doing right after the phone test
+
+1. **Tune from the test results.** Compare speech providers and models per language (`STT_PROVIDER`, `SPEECH_MODEL`), try `openai/gpt-oss-20b` for speed, and add recognition hints for names and common words. Cheapest way to improve quality and delay. Small.
+2. **Language-picker menu.** A calls in and presses 1 for Hindi, 2 for Tamil and so on, then enters or picks B's number, instead of both being fixed in `.env`. Needed before anyone but you can use it. Small to medium.
+3. **Deploy to a fixed host.** Run on a small cloud server or container (Render, Fly.io, Railway or a VM) so the webhook address stops changing with ngrok. Small.
+4. **Consent and call notice.** A short message at the start telling both people the call is translated by AI and may be processed by third parties, which many places require. Small.
+5. **Cost tracking.** Log minutes per leg and LLM tokens per call and show the cost per call. Needed to price it. Small.
+
+## 2. Quality and product
+
+6. **Better Hinglish and code-mixing.** A Hinglish-aware prompt, keeping English words people actually say in Hindi, and choosing how to speak them to B. Medium.
+7. **Voice choice per person**, such as a male or female voice matching the speaker, or a calmer voice. Small.
+8. **Glossary per user**: names, places and company terms the translator must keep exactly. Small to medium.
+9. **Call summary after hang-up**, sent by SMS or email to both people in their own language. Medium.
+10. **Web dashboard**: live calls, transcripts on both sides, delay per turn and costs. Medium.
+11. **Recording and transcripts** stored with consent, for quality review. Medium, and it brings data-protection duties.
+
+## 3. Bigger changes, only if the test shows they are needed
+
+12. **Raw Media Streams path**: handle the audio yourself with your own speech recognition (for example a stronger Indian-language model) and voice. Use this if ConversationRelay's recognition or delay is not good enough for a language. Large.
+13. **Speech-to-speech translation models** that keep the speaker's voice and emotion. Large, and costly per minute.
+14. **More than two people** (a translated conference call). Large.
+15. **App or WhatsApp calling** instead of phone numbers, which is cheaper per minute and gives better audio. Large.
+
+## Smaller engineering items
+
+- Restart-safe call state (Redis) if the server ever runs on more than one machine.
+- Rate limits and per-number allow lists so a public number cannot be abused.
+- Alerts when Groq or Twilio errors pass a threshold.

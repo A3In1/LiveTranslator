@@ -1,56 +1,115 @@
 # Live Translator (MVP)
 
-Person A calls a Twilio number, and the server dials person B. Each person speaks their own language and hears the other person in it.
+Two people who speak different languages talk over ordinary phone calls, with a live translator in the middle.
+Person A calls a Twilio number, the server dials person B, and each person hears the other in their own language.
 Twilio ConversationRelay turns speech into text and text into speech. Groq does the translation.
 
 ```
-A's phone ⇄ Twilio (STT/TTS, hi-IN) ⇄ server.js ⇄ Groq ⇄ server.js ⇄ Twilio (STT/TTS, en-US) ⇄ B's phone
+A's phone ⇄ Twilio call leg A (STT/TTS, hi-IN) ⇄ server ⇄ Groq ⇄ server ⇄ Twilio call leg B (STT/TTS, en-US) ⇄ B's phone
 ```
 
-## What you need to do
+Everything except the live phone call can be tested on your computer today, with no accounts: see [Test without Twilio](#test-without-twilio).
+The plan, what each phase proves, and the phone test checklist are in [docs/PLAN.md](docs/PLAN.md). Ideas for after the MVP are in [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
-1. **Twilio account.** Sign up and upgrade to a paid account. A trial account can only call verified numbers and plays a trial message on every call.
-2. **Buy a Twilio phone number** with Voice capability.
-3. **Turn on ConversationRelay.** In the Twilio Console, accept the *Predictive and Generative AI/ML Features Addendum* (Voice → Settings → General).
-4. **Calling India?** To dial +91 numbers, enable India in Voice → Settings → Geo Permissions.
-5. **Groq API key** from console.groq.com.
-6. **ngrok** (`brew install ngrok`, then `ngrok config add-authtoken <token>`).
-7. **Fill in `.env`**: `cp .env.example .env`, then add your values.
+## Test without Twilio
 
-## Run
+Needs Node.js 22 or newer.
 
 ```bash
 npm install
+npm test                                # 34 tests: bridge logic, webhooks, a full call over real sockets
+npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
+npm run simulate -- --interactive       # type what A or B says yourself
+npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
+npm run simulate -- --mode single       # phase 2, one caller hears their words translated
+npm run simulate -- --no-answer         # B never picks up
+```
+
+The simulator runs the real server with a fake Twilio client. Two fake phones send the same WebSocket messages ConversationRelay sends (`setup`, `prompt`, `interrupt`) and print what each person would hear.
+
+Without a Groq key it uses a mock translator that just tags each line, like `[hi-IN→en-US] नमस्ते`.
+With `GROQ_API_KEY` set in `.env`, the same commands use real Groq translation, so you can check translation quality and model latency before you have Twilio credits.
+
+## What you need to set up for the phone test
+
+1. **Twilio account, upgraded to paid.** A trial account can only call verified numbers and plays a trial message on every call.
+2. **A Twilio phone number** with Voice capability.
+3. **Turn on ConversationRelay.** In the Twilio Console, accept the *Predictive and Generative AI/ML Features Addendum* (Voice → Settings → General).
+4. **Calling India?** Enable India in Voice → Settings → Geo Permissions. Some Indian carriers hide or block caller ID from international numbers, so make one test call to B's number early.
+5. **Groq API key** from console.groq.com.
+6. **ngrok**: install it, then `ngrok config add-authtoken <token>`.
+7. **`.env`**: `cp .env.example .env`, then fill in your values. `.env` is ignored by git; never commit it.
+
+Then check everything without placing a call:
+
+```bash
+npm run check
+```
+
+It confirms each setting is filled in, translates one Hindi sentence through Groq, checks that the Twilio number belongs to your account and points at your server, and tells you if the account is still a trial.
+
+## Run it on real phones
+
+```bash
 ngrok http 3000              # copy the host, e.g. abcd-1234.ngrok-free.app, into PUBLIC_HOST in .env
 npm start
 ```
 
-In the Twilio Console, open your number → Voice Configuration → "A call comes in" → Webhook → `https://<PUBLIC_HOST>/voice` (HTTP POST).
+In the Twilio Console, open your number → Voice Configuration → "A call comes in" → Webhook → `https://<PUBLIC_HOST>/voice` (HTTP POST). `npm run check` confirms this is right.
 
-Call the Twilio number from phone A. Phone B (`B_NUMBER`) rings. Start talking once you both hear "you can speak now".
+Go through the phases in order by changing `MODE` in `.env` and restarting:
+
+| MODE | What happens when you call the number | What it proves |
+|---|---|---|
+| `echo` | You hear your own words read back | Twilio's speech recognition and voice work for your language and accent |
+| `single` | You hear your words translated into `LANG_B` | Translation quality and delay on one call |
+| `bridge` | B's phone rings; once B answers you talk to each other | The full two-person translated call |
 
 The ngrok host changes every time ngrok restarts. When it does, update `PUBLIC_HOST` and the Twilio webhook.
 
-## Test without phones
+## Measuring delay (phase 5)
+
+Every translated line is logged as it happens, for example
+`[latency] turn 3 hi-IN>en-US ok: wait 0 ms, first token 410 ms, prompt→first audio text 412 ms, whole turn 980 ms`,
+and appended to `logs/latency.jsonl`. After a test call:
 
 ```bash
-npm test
+npm run latency-report
 ```
 
-This bridges two fake calls with a stubbed translator. It does not need any keys.
+prints the median and 90th percentile per direction and whether the median is under the 1.5 s target. Twilio's own wait for the end of speech and the start of the voice come on top, so also time a few turns by ear.
 
-## What to check (feasibility)
+## How it behaves
 
-- The server log prints `[latency] first token in N ms` for each turn. The goal is under about 1.5 s from when someone stops talking to when the other person hears audio.
-- Try both people talking at the same time, fast speech, strong accents, Hinglish, and a regional language (set `LANG_A=ta-IN`, `bn-IN`, and so on).
+- **Both can talk at once.** Each person is on their own call, so the call is full duplex. Lines for one listener play in the order they were said, never mixed together.
+- **Interruptions.** If you talk while a translation is playing to you, Twilio stops the playback and the server stops generating the rest of it.
+- **Tone.** The translator is told to keep politeness (aap/tu), emotion and intent, translate idioms by meaning and cope with Hinglish. It sees the last 6 lines of the conversation as context.
+- **Slow translation.** If nothing has come back after 1.5 s, the listener hears "one moment". After 8 s the speaker is asked to say it again.
+- **Errors.** If Groq fails, the speaker hears "sorry, please say that again" and the call carries on.
+- **Hang-ups.** When one person hangs up, the other hears that the call has ended and is disconnected. If B doesn't answer, A is told and the call ends. If A hangs up while B's phone is ringing, B's call is cancelled.
+- **System messages** are written out in English and Hindi so they play instantly. Other languages get them translated once by Groq and cached, falling back to English.
+- **Security.** Twilio webhooks must carry a valid Twilio signature. The WebSocket only accepts call legs started by this server's own TwiML, which carries a one-time token, so nobody else can use your Groq key through it.
 
-## Behaviour
+## Try other languages
 
-- **Interruptions:** each person has their own call, so both can talk at once. If you talk while a translation is playing to you, it stops.
-- **Tone:** the prompt tells the model to keep politeness (aap/tu), emotion and intent, and it gets the last 6 lines of the conversation as context.
-- **Hang-up:** when one person hangs up, the other call ends. If B doesn't answer, A is told and the call ends.
+Set `LANG_A` and `LANG_B` to any language ConversationRelay supports, such as `ta-IN`, `bn-IN`, `mr-IN`, `te-IN` or `en-IN`.
+Twilio picks a tuned speech-to-text and voice default for each language. To compare others, set `STT_PROVIDER`, `TTS_PROVIDER`, `SPEECH_MODEL` or `VOICE_A`/`VOICE_B` in `.env` (see the comments there).
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `server.js` | Starts the server from `.env` |
+| `src/app.js` | Twilio webhooks (`/voice`, `/b-status`, `/health`) and the `/ws` WebSocket |
+| `src/bridge.js` | Pairs the two call legs and routes each line, translated, to the other person |
+| `src/translator.js` | Groq streaming translation and the offline mock |
+| `src/phrases.js` | System messages (English, Hindi, others translated on demand) |
+| `src/twiml.js` | ConversationRelay TwiML |
+| `src/latency.js` | Per-turn timing log and summary |
+| `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
+| `scripts/` | `simulate`, `check` and `latency-report` |
+| `test/` | Automated tests |
 
 ## Not built yet
 
-Language-picker menu, more than two people, voice cloning, recordings, a database, a UI.
-The `/ws` endpoint does not check Twilio's signature. Add that check before sharing the URL publicly.
+A language-picker menu, more than two people, voice cloning, call recording, a database and a dashboard. See [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).

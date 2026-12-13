@@ -4,16 +4,22 @@
   "main": "server.js",
   "scripts": {
     "start": "node --env-file=.env server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "simulate": "node scripts/simulate.js",
+    "check": "node scripts/check.js",
+    "latency-report": "node scripts/latency-report.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "Live phone translator MVP (Twilio ConversationRelay + Groq)",
+  "description": "Live phone translator: two Twilio calls bridged through ConversationRelay and Groq",
   "dependencies": {
     "express": "^5.3.0",
     "groq-sdk": "^1.6.0",
     "twilio": "^6.4.0",
     "ws": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
