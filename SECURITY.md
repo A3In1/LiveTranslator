@@ -66,6 +66,11 @@ pull requests 1 to 3 were merged. What was found, what was fixed, and what is le
 - **`WS_SIGNATURE=require`** after the first phone test, if the handshakes turn out to be signed.
 - **`ALLOWED_CALLERS`** for a demo. Caller ID can be faked, so it stops casual callers and cost, not
   a determined attacker.
+- **The keypad menu (`IVR=on`)** lets the caller choose who is dialed. Only numbers starting with
+  `IVR_DIAL_PREFIXES` (default `+91`) are called, never the caller's own number or the Twilio number,
+  and the call caps still apply. Widen the prefixes only with `ALLOWED_CALLERS` set, since each
+  typed number is a call you pay for. The menu steps (`/ivr/lang`, `/ivr/number`) need Twilio's
+  signature and only work for a call that came in through `/voice`.
 - **SMS summaries (`SMS_SUMMARY`, off by default)** text the caller ID, which can be faked: someone
   could make the server text other numbers, a known way to run up SMS bills. Keep it off, or use it
   with `ALLOWED_CALLERS`.
