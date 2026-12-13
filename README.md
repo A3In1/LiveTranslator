@@ -21,7 +21,7 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install
-npm test                                # 83 tests: both pipelines, webhooks, full calls over real sockets
+npm test                                # 86 tests: both pipelines, webhooks, full calls over real sockets
 npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
 npm run simulate -- --interactive       # type what A or B says yourself
 npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
