@@ -96,7 +96,7 @@ prints the median and 90th percentile per direction and whether the median is un
 - **Errors.** If Groq fails, the speaker hears "sorry, please say that again" and the call carries on.
 - **Hang-ups.** When one person hangs up, the other hears that the call has ended and is disconnected. If B doesn't answer, A is told and the call ends. If A hangs up while B's phone is ringing, B's call is cancelled.
 - **System messages** are written out in English and Hindi so they play instantly. Other languages get them translated once by Groq and cached, falling back to English.
-- **Security.** Twilio webhooks must carry a valid Twilio signature. The WebSocket only accepts call legs started by this server's own TwiML, which carries a one-time token, so nobody else can use your Groq key through it.
+- **Security.** Twilio webhooks must carry a valid Twilio signature. The WebSocket only accepts call legs started by this server's own TwiML, which carries a one-time token, and refuses a handshake with a wrong Twilio signature, so nobody else can use your Groq or Sarvam key through it. Calls are capped (5 at once, 30 an hour, 10 an hour per caller by default), transcripts stay out of the console, and remembered phone numbers are stored only as keyed hashes. See [SECURITY.md](SECURITY.md).
 
 ## Try other languages
 
@@ -123,7 +123,9 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | Path | What it is |
 |---|---|
 | `server.js` | Starts the server from `.env` |
-| `src/app.js` | Twilio webhooks (`/voice`, `/b-status`, `/health`) and the `/ws` WebSocket |
+| `src/app.js` | Twilio webhooks (`/voice`, `/b-status`, `/health`) and the WebSocket (`/ws` or `/media`) |
+| `src/security.js`, `src/tokens.js` | WebSocket handshake signatures, call limits, one-time tokens |
+| `src/queue.js`, `src/groq.js`, `src/util.js` | Helpers both pipelines share: the play queue, Groq options, safe parsing and number masking |
 | `src/bridge.js` | Pairs the two call legs and routes each line, translated, to the other person |
 | `src/translator.js` | Groq streaming translation and the offline mock |
 | `src/phrases.js` | System messages (English, Hindi, others translated on demand) |

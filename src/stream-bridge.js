@@ -10,15 +10,18 @@
 // language is detected from the first thing the person says. After the call each person gets a summary.
 //
 // Modes, as in the relay pipeline: echo (hear yourself back), single (hear yourself translated), bridge.
-const crypto = require('crypto');
 const { EventEmitter } = require('events');
-const { createPhrasebook, base } = require('./phrases');
+const { createCallPhrasebook, base } = require('./phrases');
 const { createClauseCutter } = require('./clauses');
 const { guardTranslator } = require('./guard');
 const { rms, durationMs } = require('./media/mulaw');
 const { matchLang, detectByScript } = require('./langs');
+const { createTokenStore } = require('./tokens');
+const { enqueue: enqueueOn, settle: settleAll } = require('./queue');
+const { sleep, parseMessage } = require('./util');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Twilio sends 20 ms frames (160 bytes). Anything far bigger in one message is not a phone call.
+const MAX_FRAME_BYTES = 8000; // 1 s of audio
 
 // A queue of clauses that the output side reads in order while the speaker is still adding to it.
 function clauseQueue() {
@@ -48,29 +51,13 @@ function createStreamBridge({
   const sc = config.stream;
   const sessions = new Map(); // callSid -> leg
   const outbound = new Map(); // A's callSid -> B's callSid
-  const tokens = new Map();
+  const tokens = createTokenStore({ ttlMs: config.tokenTtlMs }); // one-time tokens, as in the relay pipeline
   const events = new EventEmitter(); // for the simulator and tests: 'say', 'transcript', 'lang', 'turn'
   const aiNotice = config.aiNotice ?? { enabled: false, text: {} };
-  const phrasebook = createPhrasebook(translate, { aiNotice: aiNotice.text });
+  const phrasebook = createCallPhrasebook(config, translate);
+  const enqueue = (leg, job) => enqueueOn(leg, job, log);
   let turnCounter = 0;
   let convCounter = 0;
-  for (const lang of new Set([config.langA, config.langB].filter(Boolean))) phrasebook.warm(lang);
-
-  // --- one-time tokens, as in the relay pipeline ---
-  function issueToken() {
-    const now = Date.now();
-    for (const [t, v] of tokens) if (v.exp < now) tokens.delete(t);
-    const t = crypto.randomBytes(16).toString('hex');
-    tokens.set(t, { exp: now + config.tokenTtlMs, sid: null });
-    return t;
-  }
-  function checkToken(t, sid) {
-    const v = t && tokens.get(t);
-    if (!v || v.exp < Date.now()) return false;
-    if (v.sid && v.sid !== sid) return false;
-    v.sid = sid;
-    return true;
-  }
 
   // --- audio out ---
   function sendJson(leg, msg) {
@@ -80,11 +67,6 @@ function createStreamBridge({
     sendJson(leg, { event: 'media', media: { payload: buf.toString('base64') } });
     const now = Date.now();
     leg.playingUntil = Math.max(leg.playingUntil, now) + durationMs(buf.length);
-  }
-  // Everything spoken to one listener plays in order.
-  function enqueue(leg, job) {
-    leg.queue = leg.queue.then(job).catch((err) => log.error('[queue]', err.message));
-    return leg.queue;
   }
 
   // Speaks text to a leg. Returns { firstAudioAt, ttsStartAt } or throws.
@@ -298,7 +280,8 @@ function createStreamBridge({
     s.on('final', ({ text, language }) => {
       if (!leg.lang) learnLanguage(leg, language || detectByScript(text));
       events.emit('transcript', { sid: leg.sid, role: leg.role, text, final: true });
-      log.log(`[${leg.sid} ${leg.lang}] ${text}`);
+      // What people say holds addresses and codes: only printed with LOG_TRANSCRIPTS=on.
+      log.log(`[${leg.sid} ${leg.lang}] ${config.logTranscripts ? text : `(${String(text).length} chars)`}`);
       const now = Date.now();
       const rest = sc.clauses && config.mode !== 'echo' ? leg.cutter.final(text) : [text];
       for (const c of rest) addClause(leg, c, now);
@@ -314,8 +297,8 @@ function createStreamBridge({
 
   function setup(ws, start) {
     const sid = start.callSid;
-    const p = start.customParameters || {};
-    if (requireToken && !checkToken(p.token, sid)) {
+    const p = start.customParameters && typeof start.customParameters === 'object' ? start.customParameters : {};
+    if (typeof sid !== 'string' || !sid || (requireToken && !tokens.check(p.token, sid))) {
       log.error(`[media] rejected stream for ${sid}: missing or invalid token`);
       ws.close(1008, 'invalid token');
       return null;
@@ -399,36 +382,50 @@ function createStreamBridge({
   }
 
   // Twilio Media Streams messages: connected, start, media, mark, dtmf, stop.
+  function onMessage(ws, msg, leg) {
+    if (msg.event === 'start') {
+      if (leg) return leg; // one start per socket
+      const start = msg.start && typeof msg.start === 'object' ? msg.start : {};
+      return setup(ws, { ...start, streamSid: msg.streamSid || start.streamSid });
+    }
+    if (!leg) return leg; // nothing is accepted before a valid start
+    switch (msg.event) {
+      case 'media': {
+        const m = msg.media;
+        if (!m || typeof m.payload !== 'string' || (m.track && m.track !== 'inbound')) break;
+        const audio = Buffer.from(m.payload, 'base64');
+        if (audio.length && audio.length <= MAX_FRAME_BYTES) onAudio(leg, audio);
+        break;
+      }
+      case 'stop':
+        ws.close();
+        break;
+      default: // mark (playback reached a mark), dtmf: not used yet
+    }
+    return leg;
+  }
+
   function attach(ws) {
     let leg = null;
+    // A socket that doesn't identify itself soon is closed, so idle strangers can't hold connections.
+    const setupTimer = setTimeout(() => { if (!leg) ws.close(1008, 'no start'); }, config.security?.setupTimeoutMs ?? 10000);
+    setupTimer.unref?.();
     ws.on('message', (raw) => {
-      let msg;
-      try { msg = JSON.parse(raw); } catch { return; }
-      if (msg.event === 'start') { leg = setup(ws, { ...msg.start, streamSid: msg.streamSid || msg.start?.streamSid }); return; }
-      if (!leg) return;
-      switch (msg.event) {
-        case 'media':
-          if (!msg.media?.track || msg.media.track === 'inbound') onAudio(leg, Buffer.from(msg.media.payload, 'base64'));
-          break;
-        case 'stop':
-          ws.close();
-          break;
-        default: // mark (playback reached a mark), dtmf: not used yet
-      }
+      const msg = parseMessage(raw);
+      if (!msg) return;
+      try { leg = onMessage(ws, msg, leg); } catch (err) { log.error(`[media ${leg?.sid ?? 'new'}]`, err.message); }
     });
-    ws.on('close', () => { if (leg) closed(leg.sid, ws); });
+    ws.on('close', () => { clearTimeout(setupTimer); if (leg) closed(leg.sid, ws); });
     ws.on('error', (err) => log.error('[media ws]', err.message));
   }
 
-  async function settle() {
-    let before;
-    do {
-      before = [...sessions.values()].map((s) => s.queue);
-      await Promise.all(before);
-    } while ([...sessions.values()].some((s, i) => s.queue !== before[i]));
-  }
+  // Calls in progress (one per caller), for the limit on calls at once.
+  const activeCalls = () => [...sessions.values()].filter((l) => l.role === 'A').length;
 
-  return { attach, sessions, outbound, issueToken, notice, noAnswer, settle, phrasebook, events };
+  return {
+    attach, sessions, outbound, issueToken: tokens.issue, notice, noAnswer, activeCalls, phrasebook, events,
+    settle: () => settleAll(sessions),
+  };
 }
 
-module.exports = { createStreamBridge, clauseQueue };
+module.exports = { createStreamBridge };

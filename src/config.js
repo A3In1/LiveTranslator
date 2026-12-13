@@ -13,31 +13,27 @@ const OFF = ['off', 'false', '0', 'no'];
 const on = (v, dflt = true) => (v === undefined || String(v).trim() === '' ? dflt : !OFF.includes(String(v).trim().toLowerCase()));
 const list = (v, dflt) => (v && v.trim() ? v.split(',').map((x) => x.trim()).filter(Boolean) : dflt);
 
-// SARVAM_VOICE_KN=chetan_kn_conversation -> { kn: 'chetan_kn_conversation' }
-function voices(env) {
+// Settings with one value per language: perLang(env, 'SARVAM_VOICE_')
+// turns SARVAM_VOICE_KN=chetan_kn_conversation into { kn: 'chetan_kn_conversation' }.
+function perLang(env, prefix) {
   const out = {};
   for (const [k, v] of Object.entries(env)) {
-    const m = k.match(/^SARVAM_VOICE_([A-Za-z]{2,3})$/);
-    if (m && v && v.trim()) out[m[1].toLowerCase()] = v.trim();
+    if (!k.startsWith(prefix)) continue;
+    const lang = k.slice(prefix.length);
+    if (/^[A-Za-z]{2,3}$/.test(lang) && v && v.trim()) out[lang.toLowerCase()] = v.trim();
   }
   return out;
 }
 
-// AI_NOTICE_TEXT_EN=..., AI_NOTICE_TEXT_HI=... -> { en: '...', hi: '...' }
-function noticeTexts(env) {
-  const out = {};
-  for (const [k, v] of Object.entries(env)) {
-    const m = k.match(/^AI_NOTICE_TEXT_([A-Za-z]{2,3})$/);
-    if (m && v && v.trim()) out[m[1].toLowerCase()] = v.trim();
-  }
-  return out;
-}
+const WS_SIGNATURE = ['check', 'require', 'off'];
 
 function loadConfig(env = process.env) {
   const mode = (env.MODE || 'bridge').toLowerCase();
   if (!MODES.includes(mode)) throw new Error(`MODE must be one of ${MODES.join(', ')} (got "${env.MODE}")`);
   const pipeline = (env.PIPELINE || 'relay').toLowerCase();
   if (!PIPELINES.includes(pipeline)) throw new Error(`PIPELINE must be one of ${PIPELINES.join(', ')} (got "${env.PIPELINE}")`);
+  const wsSignature = (env.WS_SIGNATURE || 'check').toLowerCase();
+  if (!WS_SIGNATURE.includes(wsSignature)) throw new Error(`WS_SIGNATURE must be one of ${WS_SIGNATURE.join(', ')} (got "${env.WS_SIGNATURE}")`);
   return {
     mode,
     pipeline,
@@ -65,13 +61,29 @@ function loadConfig(env = process.env) {
     speechModel: env.SPEECH_MODEL || '',
     // Short line at the start of each call telling both people an AI translates it.
     aiNotice: {
-      enabled: !OFF.includes(String(env.AI_NOTICE ?? 'on').trim().toLowerCase()),
-      text: noticeTexts(env),
+      enabled: on(env.AI_NOTICE),
+      text: perLang(env, 'AI_NOTICE_TEXT_'),
     },
     // Numbers (flat numbers, OTPs, phone numbers) are kept out of the translator and put back exactly.
     guard: on(env.GUARD),
-    // Phone number -> language, remembered between calls (holds phone numbers: keep it out of git).
+    // Phone number -> language, remembered between calls. Numbers are stored as keyed hashes
+    // (DIRECTORY_KEY, else the Twilio auth token), and entries unused for DIRECTORY_DAYS are dropped.
     directoryFile: env.DIRECTORY_FILE === undefined ? 'data/directory.json' : env.DIRECTORY_FILE,
+    directoryKey: env.DIRECTORY_KEY || env.TWILIO_AUTH_TOKEN || '',
+    directoryDays: num(env.DIRECTORY_DAYS, 180),
+    // What callers say is not printed to the console unless this is on (transcripts hold addresses and codes).
+    logTranscripts: on(env.LOG_TRANSCRIPTS, false),
+    security: {
+      // Twilio's signature on the WebSocket handshake: check = reject a wrong one (a missing one still
+      // needs the one-time token), require = reject a missing one too, off = token only.
+      wsSignature,
+      maxActiveCalls: num(env.MAX_ACTIVE_CALLS, 5), // calls at once; more get a polite "try later" (0 = no limit)
+      callsPerHour: num(env.CALLS_PER_HOUR, 30), // all callers together (0 = no limit)
+      callsPerNumberPerHour: num(env.CALLS_PER_NUMBER_PER_HOUR, 10), // one caller (0 = no limit)
+      allowedCallers: list(env.ALLOWED_CALLERS, []), // empty = anyone may call in
+      maxSockets: num(env.MAX_SOCKETS, 50), // open WebSockets at once
+      setupTimeoutMs: num(env.WS_SETUP_TIMEOUT_MS, 10000), // a socket must identify itself within this
+    },
     summary: {
       enabled: on(env.SUMMARY),
       sms: on(env.SMS_SUMMARY, false), // off until you turn it on: it texts both people
@@ -85,7 +97,7 @@ function loadConfig(env = process.env) {
       silenceMs: num(env.SARVAM_SILENCE_MS, 500),
       ttsModel: env.SARVAM_TTS_MODEL || 'bulbul:v4-flash',
       pace: num(env.SARVAM_PACE, 1.0),
-      voices: voices(env),
+      voices: perLang(env, 'SARVAM_VOICE_'),
     },
     stream: {
       clauses: on(env.CLAUSES), // translate clause by clause while the person is still talking
@@ -118,4 +130,4 @@ function missingForPhone(cfg) {
   return Object.entries(need).filter(([, v]) => !v).map(([k]) => k);
 }
 
-module.exports = { loadConfig, missingForPhone, MODES, PIPELINES };
+module.exports = { loadConfig, missingForPhone };

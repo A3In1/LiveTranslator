@@ -2,6 +2,7 @@
 // the line would take to say, after a first-audio delay you can set (Sarvam claims under 250 ms).
 // Good enough to test timing, ordering, barge-in and the Twilio audio path without a key.
 const { encode, SAMPLE_RATE } = require('../media/mulaw');
+const { sleep } = require('../util');
 
 function humFor(text, msPerChar) {
   const ms = Math.max(300, String(text).length * msPerChar);
@@ -14,11 +15,6 @@ function humFor(text, msPerChar) {
   }
   return encode(pcm);
 }
-
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const t = setTimeout(resolve, ms);
-  signal?.addEventListener('abort', () => { clearTimeout(t); reject(signal.reason ?? new Error('aborted')); }, { once: true });
-});
 
 function createMockTts({ firstAudioMs = 200, msPerChar = 65, chunkMs = 200, fail = null } = {}) {
   const spoken = []; // { lang, text } for tests
@@ -40,4 +36,4 @@ function createMockTts({ firstAudioMs = 200, msPerChar = 65, chunkMs = 200, fail
   return { open, spoken, name: `mock (${firstAudioMs} ms to first audio)` };
 }
 
-module.exports = { createMockTts, humFor };
+module.exports = { createMockTts };

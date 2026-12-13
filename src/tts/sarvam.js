@@ -132,4 +132,4 @@ function createSarvamTts({
   return { open, name: `sarvam ${model}` };
 }
 
-module.exports = { createSarvamTts, DEFAULT_VOICES, DEFAULT_URL };
+module.exports = { createSarvamTts };

@@ -1,4 +1,6 @@
 // Translators are async generators: translate(text, fromLang, toLang, history, signal) yields text chunks.
+const { lazyGroqClient, modelOptions } = require('./groq');
+const { sleep } = require('./util');
 
 const SYSTEM = (from, to) => `You are a live phone interpreter. Translate what the speaker says from ${from} into ${to}.
 Keep the tone, emotion, politeness level and intent (e.g. formal "aap" vs informal "tu"). Translate idioms by meaning, not word for word.
@@ -20,21 +22,16 @@ function buildMessages(text, from, to, history) {
 
 // Streaming translation with Groq. `client` can be injected for tests.
 function createGroqTranslator({ apiKey, model, reasoningEffort = 'low', client } = {}) {
-  let groq = client;
+  const groq = lazyGroqClient(apiKey, client);
   return async function* groqTranslate(text, from, to, history = [], signal) {
-    if (!groq) {
-      const Groq = require('groq-sdk');
-      groq = new Groq({ apiKey, maxRetries: 1 });
-    }
     const body = {
       model,
       stream: true,
       temperature: 0.3,
       messages: buildMessages(text, from, to, history),
+      ...modelOptions(model, reasoningEffort),
     };
-    // gpt-oss models think before answering; keep that short so speech starts quickly.
-    if (/^openai\/gpt-oss/.test(model)) Object.assign(body, { reasoning_effort: reasoningEffort, include_reasoning: false });
-    const stream = await groq.chat.completions.create(body, { signal });
+    const stream = await groq().chat.completions.create(body, { signal });
     for await (const chunk of stream) {
       const t = chunk.choices?.[0]?.delta?.content;
       if (t) yield t;
@@ -54,11 +51,4 @@ function createMockTranslator({ delayMs = 30 } = {}) {
   };
 }
 
-function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => { clearTimeout(t); reject(signal.reason ?? new Error('aborted')); }, { once: true });
-  });
-}
-
-module.exports = { createGroqTranslator, createMockTranslator, buildMessages, SYSTEM };
+module.exports = { createGroqTranslator, createMockTranslator };

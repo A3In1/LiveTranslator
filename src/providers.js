@@ -37,14 +37,14 @@ function createProviders(config, { allowMocks = false, forceMock = false, twilio
     }
   }
 
-  const directory = createDirectory({ file: config.directoryFile, log });
+  const directory = createDirectory({ file: config.directoryFile, key: config.directoryKey, days: config.directoryDays, log });
   const complete = groq ? createGroqCompleter(config.groq) : createMockCompleter();
   const sendSms = twilioClient?.messages
     ? (to, body) => twilioClient.messages.create({ to, from: config.twilio.number, body })
     : null;
   const summarizer = createSummarizer({
     complete, sendSms, enabled: config.summary.enabled && (groq || allowMocks), sms: config.summary.sms,
-    file: config.summary.file, log, onSummary,
+    file: config.summary.file, log, onSummary, logText: config.logTranscripts,
   });
 
   return {

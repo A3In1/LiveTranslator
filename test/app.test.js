@@ -70,9 +70,13 @@ test('/b-status tells A when B does not answer', async () => {
   const s = await start(testConfig());
   const seen = [];
   s.bridge.noAnswer = (sid) => seen.push(sid);
+  s.bridge.outbound.set('CA_A', 'CA_B');
+  s.bridge.outbound.set('CA_A2', 'CA_B2');
   try {
     await s.post('/b-status?peer=CA_A', { CallSid: 'CA_B', CallStatus: 'no-answer' });
     await s.post('/b-status?peer=CA_A2', { CallSid: 'CA_B2', CallStatus: 'completed' });
+    // A B leg this server did not dial for that A changes nothing.
+    await s.post('/b-status?peer=CA_A2', { CallSid: 'CA_OTHER', CallStatus: 'failed' });
     assert.deepStrictEqual(seen, ['CA_A']);
   } finally { await s.stop(); }
 });

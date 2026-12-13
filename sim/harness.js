@@ -11,7 +11,7 @@ async function startHarness({ config, translate, latency, log, failDial = false,
   const extra = { ...rest, ...(build ? build(twilioClient) : {}) };
   translate = extra.translate ?? translate;
   const cfg = { ...config, twilio: { ...config.twilio, authToken: '' } }; // no signatures locally
-  const { server, bridge, wss, mediaWss } = createApp({ config: cfg, twilioClient, translate, latency, log, ...extra });
+  const { server, bridge, wss } = createApp({ config: cfg, twilioClient, translate, latency, log, ...extra });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   cfg.publicHost = `127.0.0.1:${port}`; // what the TwiML points at
@@ -42,7 +42,7 @@ async function startHarness({ config, translate, latency, log, failDial = false,
   const phones = [];
   async function stop() {
     for (const p of phones) p.destroy?.();
-    for (const c of [...wss.clients, ...(mediaWss?.clients ?? [])]) c.terminate();
+    for (const c of wss.clients) c.terminate();
     server.closeAllConnections?.();
     await new Promise((r) => server.close(r));
   }
