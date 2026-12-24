@@ -5,7 +5,7 @@ Ranked by how much each one moves the project forward once the phone test has be
 ## 1. Worth doing right after the phone test
 
 1. **Tune from the test results.** Compare speech providers and models per language (`STT_PROVIDER`, `SPEECH_MODEL`), try `openai/gpt-oss-20b` for speed, and add recognition hints for names and common words. Cheapest way to improve quality and delay. Small.
-2. **Language-picker menu.** A calls in and presses 1 for Hindi, 2 for Tamil and so on, then enters or picks B's number, instead of both being fixed in `.env`. Needed before anyone but you can use it. Small to medium.
+2. **Language-picker menu.** Done behind `IVR=on`: A presses a key for their language and types B's number (see the README). Still open: asking A for B's language when B's number is new, reading the number back before dialing, and a menu in echo and single modes. Small.
 3. **Deploy to a fixed host.** Run on a small cloud server or container (Render, Fly.io, Railway or a VM) so the webhook address stops changing with ngrok. Small.
 4. **Consent and call notice.** Done: both people hear a short AI notice in their own language at the start (`AI_NOTICE`, `AI_NOTICE_TEXT_<lang>`). Still open: a spoken consent step (press 1 to continue) if a region requires one. Small.
 5. **Cost tracking.** Log minutes per leg and LLM tokens per call and show the cost per call. Needed to price it. Small.

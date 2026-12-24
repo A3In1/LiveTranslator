@@ -303,7 +303,8 @@ function createStreamBridge({
       ws.close(1008, 'invalid token');
       return null;
     }
-    const roleDefault = p.role === 'B' ? config.langB : config.langA;
+    // fallback: the language to use until this person's is known (the menu's guess for B).
+    const roleDefault = p.fallback || (p.role === 'B' ? config.langB : config.langA);
     const known = p.lang || directory?.get(p.num) || null;
     const lang = known || (sc.detect ? null : roleDefault);
     const leg = {
