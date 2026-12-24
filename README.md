@@ -13,7 +13,7 @@ stream: A's phone ⇄ Twilio audio ⇄ server: Sarvam STT → clauses → Groq �
 ```
 
 Everything except the live phone call can be tested on your computer today, with no accounts: see [Test without Twilio](#test-without-twilio).
-The plan, what each phase proves, and the phone test checklist are in [docs/PLAN.md](docs/PLAN.md). Ideas for after the MVP are in [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+The plan and what each phase proves are in [docs/PLAN.md](docs/PLAN.md). For the real phone test, run `bash scripts/phone-test.sh`: a step-by-step wizard for the accounts, `.env`, each phase and a results file ([docs/PHONE_TEST.md](docs/PHONE_TEST.md)). Ideas for after the MVP are in [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
 ## Test without Twilio
 
@@ -37,6 +37,8 @@ With `GROQ_API_KEY` set in `.env`, the same commands use real Groq translation, 
 `npm run simulate:stream` streams 8 kHz audio in real time through the `/media` path and uses Sarvam when `SARVAM_API_KEY` is set (see [docs/STREAMING.md](docs/STREAMING.md)).
 
 ## What you need to set up for the phone test
+
+The quickest way is the wizard, `bash scripts/phone-test.sh` ([docs/PHONE_TEST.md](docs/PHONE_TEST.md)). It does all of the steps below and the phases after them. To do it by hand:
 
 1. **Twilio account, upgraded to paid.** A trial account can only call verified numbers and plays a trial message on every call.
 2. **A Twilio phone number** with Voice capability.
@@ -151,7 +153,7 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | `src/media/` | mu-law audio and WAV files |
 | `src/latency.js` | Per-turn timing log and summary |
 | `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
-| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check` and `latency-report` |
+| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check`, `latency-report`, and `phone-test.sh` (the phone-test wizard) |
 | `test/` | Automated tests |
 | `.github/workflows/ci.yml` | Runs `npm ci && npm test` on Node 22 and 24 for every pull request and push to `main` |
 | `AGENTS.md` | How to work on this repo (for people and coding agents) |
