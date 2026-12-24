@@ -98,6 +98,16 @@ prints the median and 90th percentile per direction and whether the median is un
 - **System messages** are written out in English and Hindi so they play instantly. Other languages get them translated once by Groq and cached, falling back to English.
 - **Security.** Twilio webhooks must carry a valid Twilio signature. The WebSocket only accepts call legs started by this server's own TwiML, which carries a one-time token, and refuses a handshake with a wrong Twilio signature, so nobody else can use your Groq or Sarvam key through it. Calls are capped (5 at once, 30 an hour, 10 an hour per caller by default), transcripts stay out of the console, and remembered phone numbers are stored only as keyed hashes. See [SECURITY.md](SECURITY.md).
 
+## Let callers choose (keypad menu)
+
+With `IVR=on` (bridge mode, either pipeline) nobody needs `B_NUMBER` or a fixed `LANG_A`:
+
+1. The caller hears "हिन्दी के लिए 1 दबाइए। For English, press 2." (the languages in `IVR_LANGS`, by default `LANG_A`,`LANG_B`; each option is said in its own language).
+2. They type the other person's number and press #. A 10-digit number gets `IVR_COUNTRY_CODE` (91) in front; `00` also works for the country code.
+3. The other person is dialed and the call goes on as before. The caller's choice is remembered for their number. The other person's language is the one remembered for their number, otherwise the other one of `LANG_A`/`LANG_B` (and with `PIPELINE=stream` it is detected from what they say).
+
+A wrong key, silence or a number that can't be dialed asks again, and the third miss ends the call. The call caps and `ALLOWED_CALLERS` are checked before the menu, and the busy cap again just before dialing. Only numbers starting with `IVR_DIAL_PREFIXES` (default `+91`) are dialed, never the caller's own number or the Twilio number, so a caller can't run up international calls. The menu's lines are written in English, Hindi and Kannada. Other languages hear English.
+
 ## Try other languages
 
 Set `LANG_A` and `LANG_B` to any language ConversationRelay supports, such as `ta-IN`, `bn-IN`, `mr-IN`, `te-IN` or `en-IN`.
@@ -123,7 +133,8 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | Path | What it is |
 |---|---|
 | `server.js` | Starts the server from `.env` |
-| `src/app.js` | Twilio webhooks (`/voice`, `/b-status`, `/health`) and the WebSocket (`/ws` or `/media`) |
+| `src/app.js` | Twilio webhooks (`/voice`, `/ivr/lang`, `/ivr/number`, `/b-status`, `/health`) and the WebSocket (`/ws` or `/media`) |
+| `src/ivr.js` | The keypad menu: language choice and the other person's number |
 | `src/security.js`, `src/tokens.js` | WebSocket handshake signatures, call limits, one-time tokens |
 | `src/queue.js`, `src/groq.js`, `src/util.js` | Helpers both pipelines share: the play queue, Groq options, safe parsing and number masking |
 | `src/bridge.js` | Pairs the two call legs and routes each line, translated, to the other person |
