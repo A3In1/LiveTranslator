@@ -13,7 +13,7 @@ stream: A's phone ⇄ Twilio audio ⇄ server: Sarvam STT → clauses → Groq �
 ```
 
 Everything except the live phone call can be tested on your computer today, with no accounts: see [Test without Twilio](#test-without-twilio).
-The plan, what each phase proves, and the phone test checklist are in [docs/PLAN.md](docs/PLAN.md). Ideas for after the MVP are in [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
+The plan and what each phase proves are in [docs/PLAN.md](docs/PLAN.md). For the real phone test, run `bash scripts/phone-test.sh`: a step-by-step wizard for the accounts, `.env`, each phase and a results file ([docs/PHONE_TEST.md](docs/PHONE_TEST.md)). Ideas for after the MVP are in [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
 ## Test without Twilio
 
@@ -21,7 +21,7 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install
-npm test                                # 84 tests: both pipelines, webhooks, full calls over real sockets
+npm test                                # all tests, offline: both pipelines, webhooks, full calls over real sockets
 npm run simulate                        # a scripted Hindi ⇄ English call between two fake phones
 npm run simulate -- --interactive       # type what A or B says yourself
 npm run simulate -- --mode echo         # phase 1, one caller hears their words read back
@@ -37,6 +37,8 @@ With `GROQ_API_KEY` set in `.env`, the same commands use real Groq translation, 
 `npm run simulate:stream` streams 8 kHz audio in real time through the `/media` path and uses Sarvam when `SARVAM_API_KEY` is set (see [docs/STREAMING.md](docs/STREAMING.md)).
 
 ## What you need to set up for the phone test
+
+The quickest way is the wizard, `bash scripts/phone-test.sh` ([docs/PHONE_TEST.md](docs/PHONE_TEST.md)). It does all of the steps below and the phases after them. To do it by hand:
 
 1. **Twilio account, upgraded to paid.** A trial account can only call verified numbers and plays a trial message on every call.
 2. **A Twilio phone number** with Voice capability.
@@ -96,7 +98,7 @@ npm run cost-report -- --since 2026-12-20T10:00   # only calls after a time
 npm run cost-report -- --rates my-rates.json      # other rates (or COST_RATES=...)
 ```
 
-prints each call's cost in Twilio, Groq and Sarvam, the total, and the average per call and per billed leg-minute. Twilio legs are priced per started minute. The rates are in `cost-rates.json`. They are rough estimates from public price pages, so replace them with what your bills show after the first real calls. A rate that isn't set is named in the report rather than guessed. `npm run simulate -- --costs FILE` (and `simulate:stream`) write the same lines for fake calls.
+prints each call's cost in Twilio, Groq and Sarvam, the total, and the average per call and per billed leg-minute. Twilio legs are priced per started minute. The rates are in `cost-rates.json`. They are rough estimates from public price pages, so replace them with what your bills show after the first real calls. A rate that isn't set is named in the report rather than guessed. With `IVR=on`, the time a caller spends in the keypad menu comes before their leg connects, so it isn't counted (Twilio still bills it). `npm run simulate -- --costs FILE` (and `simulate:stream`) write the same lines for fake calls.
 
 ## How it behaves
 
@@ -109,6 +111,16 @@ prints each call's cost in Twilio, Groq and Sarvam, the total, and the average p
 - **Hang-ups.** When one person hangs up, the other hears that the call has ended and is disconnected. If B doesn't answer, A is told and the call ends. If A hangs up while B's phone is ringing, B's call is cancelled.
 - **System messages** are written out in English and Hindi so they play instantly. Other languages get them translated once by Groq and cached, falling back to English.
 - **Security.** Twilio webhooks must carry a valid Twilio signature. The WebSocket only accepts call legs started by this server's own TwiML, which carries a one-time token, and refuses a handshake with a wrong Twilio signature, so nobody else can use your Groq or Sarvam key through it. Calls are capped (5 at once, 30 an hour, 10 an hour per caller by default), transcripts stay out of the console, and remembered phone numbers are stored only as keyed hashes. See [SECURITY.md](SECURITY.md).
+
+## Let callers choose (keypad menu)
+
+With `IVR=on` (bridge mode, either pipeline) nobody needs `B_NUMBER` or a fixed `LANG_A`:
+
+1. The caller hears "हिन्दी के लिए 1 दबाइए। For English, press 2." (the languages in `IVR_LANGS`, by default `LANG_A`,`LANG_B`; each option is said in its own language).
+2. They type the other person's number and press #. A 10-digit number gets `IVR_COUNTRY_CODE` (91) in front; `00` also works for the country code.
+3. The other person is dialed and the call goes on as before. The caller's choice is remembered for their number. The other person's language is the one remembered for their number, otherwise the other one of `LANG_A`/`LANG_B` (and with `PIPELINE=stream` it is detected from what they say).
+
+A wrong key, silence or a number that can't be dialed asks again, and the third miss ends the call. The call caps and `ALLOWED_CALLERS` are checked before the menu, and the busy cap again just before dialing. Only numbers starting with `IVR_DIAL_PREFIXES` (default `+91`) are dialed, never the caller's own number or the Twilio number, so a caller can't run up international calls. The menu's lines are written in English, Hindi and Kannada. Other languages hear English.
 
 ## Try other languages
 
@@ -135,7 +147,8 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | Path | What it is |
 |---|---|
 | `server.js` | Starts the server from `.env` |
-| `src/app.js` | Twilio webhooks (`/voice`, `/b-status`, `/health`) and the WebSocket (`/ws` or `/media`) |
+| `src/app.js` | Twilio webhooks (`/voice`, `/ivr/lang`, `/ivr/number`, `/b-status`, `/health`) and the WebSocket (`/ws` or `/media`) |
+| `src/ivr.js` | The keypad menu: language choice and the other person's number |
 | `src/security.js`, `src/tokens.js` | WebSocket handshake signatures, call limits, one-time tokens |
 | `src/queue.js`, `src/groq.js`, `src/util.js` | Helpers both pipelines share: the play queue, Groq options, safe parsing and number masking |
 | `src/bridge.js` | Pairs the two call legs and routes each line, translated, to the other person |
@@ -152,8 +165,10 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | `src/media/` | mu-law audio and WAV files |
 | `src/latency.js` | Per-turn timing log and summary |
 | `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
-| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check`, `latency-report` and `cost-report` |
+| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check`, `latency-report`, `cost-report`, and `phone-test.sh` (the phone-test wizard) |
 | `test/` | Automated tests |
+| `.github/workflows/ci.yml` | Runs `npm ci && npm test` on Node 22 and 24 for every pull request and push to `main` |
+| `AGENTS.md` | How to work on this repo (for people and coding agents) |
 
 ## Not built yet
 

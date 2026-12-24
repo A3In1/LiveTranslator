@@ -13,6 +13,24 @@ test('defaults and validation', () => {
   assert.ok(missingForPhone(loadConfig({})).includes('GROQ_API_KEY'));
 });
 
+test('defaults keep cost and privacy safe; bad PIPELINE or WS_SIGNATURE values are refused', () => {
+  const c = loadConfig({});
+  assert.strictEqual(c.pipeline, 'relay');
+  assert.strictEqual(c.summary.sms, false); // SMS pumping risk: off unless switched on
+  assert.strictEqual(c.logTranscripts, false); // transcripts hold OTPs and addresses
+  assert.strictEqual(c.security.wsSignature, 'check');
+  assert.deepStrictEqual(c.security.allowedCallers, []);
+  for (const k of ['maxActiveCalls', 'callsPerHour', 'callsPerNumberPerHour', 'maxSockets']) {
+    assert.ok(c.security[k] > 0, `${k} must have a limit by default`);
+  }
+  assert.deepStrictEqual(loadConfig({ ALLOWED_CALLERS: ' +911 , ,+912 ' }).security.allowedCallers, ['+911', '+912']);
+  assert.strictEqual(loadConfig({ PIPELINE: 'stream' }).groq.model, 'openai/gpt-oss-20b');
+  assert.throws(() => loadConfig({ PIPELINE: 'pigeon' }), /PIPELINE must be one of/);
+  assert.throws(() => loadConfig({ WS_SIGNATURE: 'maybe' }), /WS_SIGNATURE must be one of/);
+  assert.ok(missingForPhone(loadConfig({ PIPELINE: 'stream' })).includes('SARVAM_API_KEY'));
+  assert.ok(!missingForPhone(loadConfig({})).includes('SARVAM_API_KEY'));
+});
+
 test('TwiML carries languages and parameters, and only the speech settings you set', () => {
   const c = loadConfig({ PUBLIC_HOST: 'h.ngrok.app' });
   const xml = relayTwiml(c, { lang: 'ta-IN', params: { peer: 'CA_A', token: 't1' } });

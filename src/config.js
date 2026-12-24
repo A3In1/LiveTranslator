@@ -53,6 +53,18 @@ function loadConfig(env = process.env) {
     bNumber: env.B_NUMBER || '',
     langA: env.LANG_A || 'hi-IN',
     langB: env.LANG_B || 'en-US',
+    // Keypad menu (IVR=on, bridge mode): the caller picks a language and types the other person's
+    // number, instead of the fixed LANG_A and B_NUMBER. Off until you turn it on.
+    ivr: {
+      enabled: on(env.IVR, false),
+      // key 1, 2, ... (one key each, so 9 at most)
+      langs: [...new Set(list(env.IVR_LANGS, [env.LANG_A || 'hi-IN', env.LANG_B || 'en-US']))].slice(0, 9),
+      // Every typed number places a call this server pays for, so only these prefixes are dialed.
+      // "+44" and "0044" both mean +44; one without digits would allow any number, so it is dropped.
+      dialPrefixes: list(env.IVR_DIAL_PREFIXES, ['+91']).map((p) => `+${p.replace(/\D/g, '').replace(/^00/, '')}`).filter((p) => p.length > 1),
+      countryCode: (env.IVR_COUNTRY_CODE || '91').replace(/\D/g, ''), // added to a 10-digit number
+      voices: perLang(env, 'IVR_VOICE_'), // Twilio <Say> voice per language, e.g. IVR_VOICE_HI=Polly.Kajal-Neural
+    },
     voiceA: env.VOICE_A || '',
     voiceB: env.VOICE_B || '',
     // Empty = let Twilio pick its tuned default provider/voice/model for each language.
@@ -128,7 +140,7 @@ function missingForPhone(cfg) {
   };
   if (cfg.mode !== 'echo') need.GROQ_API_KEY = cfg.groq.apiKey;
   if (cfg.pipeline === 'stream') need.SARVAM_API_KEY = cfg.sarvam.apiKey;
-  if (cfg.mode === 'bridge') Object.assign(need, { TWILIO_NUMBER: cfg.twilio.number, B_NUMBER: cfg.bNumber });
+  if (cfg.mode === 'bridge') Object.assign(need, { TWILIO_NUMBER: cfg.twilio.number, ...(!cfg.ivr.enabled && { B_NUMBER: cfg.bNumber }) });
   return Object.entries(need).filter(([, v]) => !v).map(([k]) => k);
 }
 

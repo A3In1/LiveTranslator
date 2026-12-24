@@ -66,6 +66,8 @@ Without recordings the fake phones play synthetic "speech-shaped" audio, which o
 
 ## First phone test
 
+`bash scripts/phone-test.sh` with `PIPELINE=stream` runs these steps for you and saves the results ([PHONE_TEST.md](PHONE_TEST.md)). By hand:
+
 1. Add to `.env`: `PIPELINE=stream`, `SARVAM_API_KEY`, `GROQ_API_KEY`, and the Twilio settings from the README. Leave `SMS_SUMMARY=off` for now.
 2. `npm run check`: it should show the Sarvam round trip and a Groq translation, each with its timing.
 3. `npm run simulate:stream` with the keys (after `npm run make-clips`): the same call with real speech recognition, translation and voices, before spending Twilio credit.
