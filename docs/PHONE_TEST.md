@@ -29,7 +29,7 @@ The wizard writes keys only to `.env` (file mode 600, git-ignored), and hides th
 | 4 | Pipeline | Pick `relay` or `stream`. For relay, accept the *Predictive and Generative AI/ML Features Addendum* (Voice → Settings → General) | `PIPELINE` |
 | 5 | Groq | console.groq.com/keys → Create API Key | `GROQ_API_KEY` |
 | 6 | Sarvam (stream only) | dashboard.sarvam.ai → API keys | `SARVAM_API_KEY` |
-| 7 | Who talks to whom | Both languages, phone B's number, and phone A's number as the only allowed caller. SMS summaries stay off | `LANG_A`, `LANG_B`, `B_NUMBER`, `ALLOWED_CALLERS`, `SMS_SUMMARY=off` |
+| 7 | Who talks to whom | Both languages, phone B's number, and phone A's number as the only allowed caller. SMS summaries and the keypad menu stay off | `LANG_A`, `LANG_B`, `B_NUMBER`, `ALLOWED_CALLERS`, `SMS_SUMMARY=off`, `IVR=off` |
 | 8 | ngrok | Add your authtoken once, run `ngrok http 3000`. The wizard reads the host from ngrok | `PUBLIC_HOST` |
 | 9 | Webhook and check | Number → Voice Configuration → "A call comes in" → Webhook → `https://<PUBLIC_HOST>/voice`, HTTP POST. Run `npm start`. The wizard runs `npm run check` until it shows no ✗ | — |
 | 10 | Dry run (optional) | A scripted call through real Groq (and Sarvam) with no phone and no Twilio credit | — |

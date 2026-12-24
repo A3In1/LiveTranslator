@@ -371,6 +371,9 @@ ask_e164 ALLOWED_CALLERS "Phone A's number (the only caller allowed; several: co
 write_env ALLOWED_CALLERS "$ALLOWED_CALLERS"
 write_env SMS_SUMMARY off
 note "SMS summaries stay off for this test."
+# The wizard dials B_NUMBER, so the keypad menu (which asks the caller for a number instead) stays off.
+write_env IVR off
+note "The keypad menu (IVR) stays off, so the bridge phase dials B_NUMBER. Try the menu afterwards (README: Let callers choose)."
 
 # ── 8 ─────────────────────────────────────────────────────────────────────
 stage "ngrok: a public address for your computer"
