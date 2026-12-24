@@ -16,7 +16,7 @@ const { maskNumbers } = require('./util');
 // as JSON); the ws library's default limit is 100 MB.
 const MAX_WS_MESSAGE_BYTES = 64 * 1024;
 
-function createApp({ config, twilioClient, translate, latency, log = console, stt, tts, directory, summarizer }) {
+function createApp({ config, twilioClient, translate, latency, costs, log = console, stt, tts, directory, summarizer }) {
   async function hangup(sid) {
     if (!twilioClient || !sid) return;
     // in-progress calls take "completed", ringing ones need "canceled"
@@ -29,8 +29,8 @@ function createApp({ config, twilioClient, translate, latency, log = console, st
   // Only the active pipeline is built, so the other one's WebSocket isn't open to the internet and
   // its system lines aren't translated twice.
   const bridge = stream
-    ? createStreamBridge({ config, translate, stt, tts, hangup, latency, directory, summarizer, log })
-    : createBridge({ config, translate, hangup, latency, log, summarizer });
+    ? createStreamBridge({ config, translate, stt, tts, hangup, latency, directory, summarizer, costs, log })
+    : createBridge({ config, translate, hangup, latency, log, summarizer, costs });
   const sec = config.security ?? {};
   const limiter = createCallLimiter(sec);
   const ivrOn = config.ivr?.enabled && config.mode === 'bridge';

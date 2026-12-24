@@ -88,6 +88,18 @@ npm run latency-report
 
 prints the median and 90th percentile per direction and whether the median is under the 1.5 s target. Twilio's own wait for the end of speech and the start of the voice come on top, so also time a few turns by ear.
 
+### What a call costs
+
+When every leg of a call has hung up, the server appends one line to `logs/costs.jsonl` (`COST_LOG`, empty = off): seconds per leg, Groq requests and tokens (translations and summaries), audio seconds sent to Sarvam's recognizer and characters sent to its voice. No phone numbers are kept. Then:
+
+```bash
+npm run cost-report                               # every call in logs/costs.jsonl
+npm run cost-report -- --since 2026-12-20T10:00   # only calls after a time
+npm run cost-report -- --rates my-rates.json      # other rates (or COST_RATES=...)
+```
+
+prints each call's cost in Twilio, Groq and Sarvam, the total, and the average per call and per billed leg-minute. Twilio legs are priced per started minute. The rates are in `cost-rates.json`. They are rough estimates from public price pages, so replace them with what your bills show after the first real calls. A rate that isn't set is named in the report rather than guessed. With `IVR=on`, the time a caller spends in the keypad menu comes before their leg connects, so it isn't counted (Twilio still bills it). `npm run simulate -- --costs FILE` (and `simulate:stream`) write the same lines for fake calls.
+
 ## How it behaves
 
 - **AI notice first.** As each person's call connects, they hear "This call is translated by AI." in their own language (Hindi: "इस कॉल का अनुवाद AI कर रहा है।") before anything else. It is one short line, and talking over it does not cut it off. Whatever they say while it plays is still translated for the other person, and anything for them plays right after it. It is not repeated if the call reconnects, and echo mode skips it. See [Change the AI notice](#change-the-ai-notice).
@@ -153,7 +165,7 @@ AI_NOTICE_TEXT_JA=この通話はAIが通訳しています。
 | `src/media/` | mu-law audio and WAV files |
 | `src/latency.js` | Per-turn timing log and summary |
 | `sim/` | Fake Twilio client and fake phones used by the simulator and tests |
-| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check`, `latency-report`, and `phone-test.sh` (the phone-test wizard) |
+| `scripts/` | `simulate`, `simulate-stream`, `make-clips`, `check`, `latency-report`, `cost-report`, and `phone-test.sh` (the phone-test wizard) |
 | `test/` | Automated tests |
 | `.github/workflows/ci.yml` | Runs `npm ci && npm test` on Node 22 and 24 for every pull request and push to `main` |
 | `AGENTS.md` | How to work on this repo (for people and coding agents) |

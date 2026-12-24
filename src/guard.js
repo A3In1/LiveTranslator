@@ -102,13 +102,13 @@ function restore(text, items, lang, { mode = 'spoken' } = {}) {
 // Wraps a translator (async generator) so every line goes through the guard. Text is passed on as
 // soon as it holds no half-finished placeholder, so one split across two tokens can't leak out.
 function guardTranslator(translate, { onItems } = {}) {
-  return async function* guarded(text, from, to, history, signal) {
+  return async function* guarded(text, from, to, history, signal, opts) {
     const { text: safe, items } = protect(text);
-    if (!items.length) { yield* translate(text, from, to, history, signal); return; }
+    if (!items.length) { yield* translate(text, from, to, history, signal, opts); return; }
     onItems?.(items, { text, from, to });
     const used = new Set();
     let pending = '';
-    for await (const tok of translate(safe, from, to, history, signal)) {
+    for await (const tok of translate(safe, from, to, history, signal, opts)) {
       pending += tok;
       // Everything before an unclosed "[" can go out now; the rest waits until it closes.
       const open = pending.lastIndexOf('[');

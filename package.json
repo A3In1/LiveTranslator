@@ -8,6 +8,7 @@
     "simulate": "node scripts/simulate.js",
     "check": "node scripts/check.js",
     "latency-report": "node scripts/latency-report.js",
+    "cost-report": "node scripts/cost-report.js",
     "simulate:stream": "node scripts/simulate-stream.js",
     "make-clips": "node scripts/make-clips.js"
   },

@@ -10,8 +10,9 @@ const { guardTranslator } = require('./guard');
 const { createTokenStore } = require('./tokens');
 const { enqueue: enqueueOn, settle: settleAll } = require('./queue');
 const { parseMessage } = require('./util');
+const { newUsage, addLlm, legEnded } = require('./costs');
 
-function createBridge({ config, translate, hangup = async () => {}, latency, log = console, requireToken = true, summarizer }) {
+function createBridge({ config, translate, hangup = async () => {}, latency, log = console, requireToken = true, summarizer, costs }) {
   const sessions = new Map(); // callSid -> session
   const outbound = new Map(); // A's callSid -> B's callSid (known before B answers)
   // WebSocket access tokens: only legs started by our own TwiML may connect.
@@ -59,7 +60,8 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
       if (!sent && !signal.aborted && line) { sayNow(dst, line); filler = true; }
     }, config.fillerMs);
     try {
-      for await (const token of translateTurn(text, from, to, history, signal)) {
+      const onUsage = (u) => addLlm(src.conv.usage, u);
+      for await (const token of translateTurn(text, from, to, history, signal, { onUsage })) {
         if (signal.aborted) break;
         if (!sent) {
           const now = Date.now();
@@ -133,7 +135,7 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
       peer: p.peer || outbound.get(sid),
       role: p.role || 'A', num: p.num || '',
       history: [], queue: Promise.resolve(), abort: null, peerGone: false,
-      conv: { id: `conv-${++convCounter}`, legs: [], lines: [], ended: false },
+      conv: { id: `conv-${++convCounter}`, legs: [], lines: [], ended: false, usage: newUsage() },
     };
     const old = sessions.get(sid);
     if (old) { // the same call reconnected: keep its conversation
@@ -141,7 +143,7 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
       s.peer = old.peer;
       s.conv = old.conv;
       old.abort?.abort();
-    } else s.conv.legs.push({ sid, role: s.role, num: s.num, lang: s.listenLang });
+    } else s.conv.legs.push({ sid, role: s.role, num: s.num, lang: s.listenLang, startedAt: Date.now() });
     sessions.set(sid, s);
     log.log(`[ws] ${sid} connected (${config.mode}, speaks ${s.lang}, hears ${s.listenLang})`);
     phrasebook.warm?.(s.listenLang);
@@ -180,8 +182,9 @@ function createBridge({ config, translate, hangup = async () => {}, latency, log
     // After the call, each person gets a short summary in their language (not for echo tests).
     if (!s.conv.ended && config.mode !== 'echo') {
       s.conv.ended = true;
-      summarizer?.onCallEnd(s.conv).catch((err) => log.error('[summary]', err.message));
+      s.conv.summaryDone = summarizer?.onCallEnd(s.conv).catch((err) => log.error('[summary]', err.message));
     }
+    legEnded(s.conv, sid, { costs, pipeline: 'relay', mode: config.mode, model: config.groq.model, log });
     if (config.mode !== 'bridge' || s.peerGone) return;
     if (sessions.has(s.peer)) goodbye(s.peer, 'peerLeft');
     else if (s.peer) hangup(s.peer); // B is still ringing: cancel it

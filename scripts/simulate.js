@@ -9,6 +9,7 @@
 //   npm run simulate -- --mode single      phase 2 (one leg, translated)
 //   npm run simulate -- --no-answer        B never picks up
 //   npm run simulate -- --mock             ignore GROQ_API_KEY and use the mock translator
+//   npm run simulate -- --costs FILE       append what each call used (then: npm run cost-report -- FILE)
 //   npm run simulate -- --pipeline stream  the Sarvam + Groq streaming pipeline (same as npm run simulate:stream)
 // This script runs the relay pipeline; with PIPELINE=stream in .env it hands over to simulate-stream.js
 // unless you pass --pipeline relay.
@@ -23,6 +24,7 @@ const { loadConfig } = require('../src/config');
 const { createGroqTranslator, createMockTranslator } = require('../src/translator');
 const { createLatencyLog, summarize } = require('../src/latency');
 const { startHarness } = require('../sim/harness');
+const { createCostLog } = require('../src/costs');
 
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
@@ -37,6 +39,7 @@ const translate = useGroq ? createGroqTranslator(config.groq) : createMockTransl
 
 const quietLog = { log: () => {}, error: (...a) => console.error('  [server]', ...a) };
 const latency = createLatencyLog({ file: config.latencyLog, log: () => {} });
+const costs = createCostLog({ file: opt('--costs') ?? '', log: () => {} }); // then: npm run cost-report -- FILE
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function show(phone) {
@@ -58,7 +61,7 @@ async function main() {
   console.log(`A speaks ${config.langA}${config.mode === 'bridge' ? `, B speaks ${config.langB}` : ''}.`);
   const noticeOn = config.aiNotice.enabled && config.mode !== 'echo';
   console.log(`AI notice: ${noticeOn ? 'on, each person hears it first in their own language (AI_NOTICE=off to turn off)' : 'off'}.\n`);
-  const h = await startHarness({ config, translate, latency, log: quietLog });
+  const h = await startHarness({ config, translate, latency, costs, log: quietLog });
   try {
     const { a, b } = await h.callIn();
     show(a);

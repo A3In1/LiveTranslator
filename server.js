@@ -4,6 +4,7 @@ const { loadConfig, missingForPhone } = require('./src/config');
 const { createApp } = require('./src/app');
 const { createProviders } = require('./src/providers');
 const { createLatencyLog } = require('./src/latency');
+const { createCostLog } = require('./src/costs');
 
 const config = loadConfig();
 const missing = missingForPhone(config);
@@ -16,7 +17,8 @@ const twilioClient = twilio(config.twilio.accountSid, config.twilio.authToken);
 // Echo mode needs no Groq key; system lines then stay in English for languages without written-out lines.
 const providers = createProviders(config, { twilioClient });
 const latency = createLatencyLog({ file: config.latencyLog });
-const { server } = createApp({ config, twilioClient, latency, ...providers });
+const costs = createCostLog({ file: config.costLog });
+const { server } = createApp({ config, twilioClient, latency, costs, ...providers });
 
 server.listen(config.port, () => {
   console.log(`Live translator (MODE=${config.mode}, PIPELINE=${config.pipeline}) on port ${config.port}`);
