@@ -1,14 +1,14 @@
 {
-  "_about": "Rates for npm run cost-report. Starting estimates from public price pages, read 2026-12-13; sources disagree and prices change. Replace each one with what your bills show. Keys starting with _ are notes.",
+  "_about": "Rates for npm run cost-report. Starting estimates from public price pages (Twilio and Sarvam read 2026-12-24, Groq 2026-12-13); prices change. Replace each one with what your bills show. Keys starting with _ are notes.",
   "inrPerUsd": 90,
   "_inrPerUsd": "Estimate, used to convert Sarvam's rupee prices. Set it to the rate on your card statement.",
   "twilio": {
     "inboundUsdPerMin": 0.0085,
-    "outboundUsdPerMin": 0.014,
-    "_calls": "US local-number rates as a placeholder. Leg A is inbound to your Twilio number; leg B is outbound to B_NUMBER's country, and calls to India cost more. Check twilio.com/en-us/voice/pricing for your number's country and B's.",
+    "outboundUsdPerMin": 0.0496,
+    "_calls": "Leg A is inbound to a US local number ($0.0085/min, twilio.com/en-us/voice/pricing/us). Leg B is outbound to an Indian mobile ($0.0496/min, twilio.com/en-us/voice/pricing/in). Change both if your number or B's country differ.",
     "relayUsdPerMin": 0.07,
     "_relay": "ConversationRelay, per leg per minute, on top of the call (twilio.com/en-us/products/conversational-ai/pricing).",
-    "streamUsdPerMin": 0.004,
+    "streamUsdPerMin": 0.0044,
     "_stream": "Media Streams, per leg per minute, on top of the call (twilio.com/en-us/voice/pricing)."
   },
   "groq": {
@@ -17,9 +17,9 @@
     "openai/gpt-oss-120b": { "inputUsdPerM": 0.15, "outputUsdPerM": 0.60 }
   },
   "sarvam": {
-    "sttInrPerHour": 30,
-    "_stt": "Speech to text, rupees per hour of audio streamed (sarvam.ai/api-pricing).",
-    "ttsInrPer10kChars": 30,
-    "_tts": "Text to speech, rupees per 10,000 characters. This is the Bulbul v3 price; check the price for bulbul:v4-flash (sarvam.ai/api-pricing)."
+    "sttInrPerHour": 29.4,
+    "_stt": "Speech to text, rupees per hour of audio streamed: Rs 0.49 per minute pay as you go (docs.sarvam.ai/api/getting-started/pricing, read 2026-12-24).",
+    "ttsInrPer10kChars": 20,
+    "_tts": "Text to speech, rupees per 10,000 characters: bulbul:v4-flash is Rs 2.00 per 1,000 characters pay as you go (same page)."
   }
 }
